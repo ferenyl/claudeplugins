@@ -14,4 +14,5 @@ added or changed, so droverstatus can show it too. Remove an entry once droverst
 
 Behaviour that droverstatus users may notice (no new data): agents that are not planners are now asked before MCP
 write tools (create/update/merge/…), so they show `blocked` (inbox line `[<id> -> drover] blocked: needs input/approval`)
-where they used to write without asking.
+where they used to write without asking. Writes the effective git/PR flow covers stay pre-allowed (0.15.1); the hook's
+reason in the agent's transcript names the step (`drover: MCP write covered by git/PR flow step pr`).

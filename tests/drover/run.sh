@@ -157,6 +157,28 @@ t_readonly_gate() { # F3
   out=$(echo '{"tool_name":"mcp__gh__batch"}' | "$S/drover-readonly.sh" --gate); [[ -z $out ]] || fail "unknown verb not passed through: $out"
   out=$(echo '{"tool_name":"mcp__gh__create_pull_request"}' | "$S/drover-readonly.sh" --gate mcp__gh__create_pull_request); has "$out" '"allow"'
 }
+t_gate_flow_steps() { # F3 decision A: flow steps pre-approve the matching MCP writes
+  local out g=("$S/drover-readonly.sh" --gate --steps "commit push pr review-post tracker-comment")
+  dec() { jq -nc --arg t "$1" --argjson i "${2:-null}" '{tool_name: $t, tool_input: ($i // {})}' | "${g[@]}" | jq -r '.hookSpecificOutput.permissionDecision // empty'; }
+  [[ $(dec mcp__github__create_pull_request) == allow ]] || fail "create_pull_request under pr"
+  [[ $(dec mcp__ado__repo_create_pull_request) == allow ]] || fail "azure create pr under pr"
+  [[ $(dec mcp__gitlab__create_merge_request) == allow ]] || fail "gitlab create mr under pr"
+  [[ $(dec mcp__github__add_pull_request_review_comment) == allow ]] || fail "review comment under review-post"
+  [[ $(dec mcp__github__create_pull_request_review '{"event":"COMMENT"}') == allow ]] || fail "review COMMENT under review-post"
+  [[ $(dec mcp__github__create_pull_request_review '{"event":"APPROVE"}') == ask ]] || fail "approving review allowed without review-approve"
+  [[ $(dec mcp__github__merge_pull_request) == ask ]] || fail "merge allowed without merge-pr"
+  [[ $(dec mcp__ado__wit_add_work_item_comment) == allow ]] || fail "work item comment under tracker-comment"
+  [[ $(dec mcp__github__update_issue) == ask ]] || fail "issue update allowed without tracker-status/assign"
+  [[ $(dec mcp__context7__resolve_library_id) == allow ]] || fail "read tool resolve_* not allowed"
+  [[ $(echo '{"tool_name":"mcp__github__merge_pull_request"}' | "$S/drover-readonly.sh" --gate --steps "full merge-pr" | jq -r .hookSpecificOutput.permissionDecision) == allow ]] || fail "merge under merge-pr"
+  [[ $(echo '{"tool_name":"mcp__gitlab__create_merge_request"}' | "$S/drover-readonly.sh" --gate --steps "merge-pr" | jq -r .hookSpecificOutput.permissionDecision) == ask ]] || fail "create mr counted as merge-pr"
+}
+t_spawn_flow_steps_in_gate() { # the agent's gate gets the corral's flow steps
+  local H=$DROVER_HID
+  D flow "$H" pr > /dev/null
+  D spawn "$H" dev sonnet tab "$T/proj" p t --mcp gh > /dev/null 2>&1
+  jtrue "$(settings "$H" dev)" '.hooks.PreToolUse[0].hooks[0].command | test("--steps.*commit push pr")'
+}
 t_spawn_mcp_gated() { # F3: agents that can write get no whole-server allow, and the gate
   local H=$DROVER_HID s
   D spawn "$H" dev sonnet tab "$T/proj" p t --mcp gh > /dev/null 2>&1

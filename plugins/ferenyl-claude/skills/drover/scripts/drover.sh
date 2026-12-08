@@ -301,7 +301,7 @@ EOF
   [[ $(flow_line "${3:-}" | cut -d' ' -f1) != instructions ]] || printf 'Workflow: follow the work item, branch, commit and PR workflow in your instructions (CLAUDE.md, plugin skills); it replaces drover'"'"'s conventions. Writes it lists that are not in Pre-approved still need the question above.\n' >> "$h/agents/$id.prompt.md"
   [[ -z $nf || ! -f $nf ]] || printf '\nFlow notes (%s):\n%s\n' "$nf" "$(< "$nf")" >> "$h/agents/$id.prompt.md"
   [[ ${PERM:-$(agent "$id" perm)} != plan ]] || printf '\nWrite the plan to %s/plan.md (Write is pre-allowed there), then report done; do not call ExitPlanMode.\n' "$h" >> "$h/agents/$id.prompt.md"
-  jq -n --arg c "$DIR/drover-status.sh" --arg f "$h/status/$id.json" --arg d "$DIR" --arg x "$allow" --arg h "$h" --arg fa "$fa" --arg fk "$fk" --arg pl "$([[ ${PERM:-$(agent "$id" perm)} == plan ]] && echo 1)" '
+  jq -n --arg c "$DIR/drover-status.sh" --arg f "$h/status/$id.json" --arg d "$DIR" --arg x "$allow" --arg h "$h" --arg fa "$fa" --arg fk "$fk" --arg cv "$(xargs <<< "$cov")" --arg pl "$([[ ${PERM:-$(agent "$id" perm)} == plan ]] && echo 1)" '
     def lines: split("\n") | map(select(. != ""));
     ($fa | lines | unique) as $fa | {promptSuggestionEnabled: false, permissions: {additionalDirectories: [$h],
     allow: (["Bash(drover.sh send *)", "Bash(drover.sh report *)", "Bash(\($d)/drover.sh send *)", "Bash(\($d)/drover.sh report *)", "Read(/\($h)/**)", "Edit(/\($h)/**)", "Write(/\($h)/**)"] + (if $pl == "1" then ["Read", "Grep", "Glob"] else [] end)
@@ -311,7 +311,7 @@ EOF
     Stop: [{hooks: [{type: "command", command: "\($c) idle \($f)"}]}],
     Notification: [{matcher: "permission_prompt|elicitation_dialog", hooks: [{type: "command", command: "\($c) blocked \($f)"}]}],
     PostToolUse: [{hooks: [{type: "command", command: "\($c) unblock \($f)"}]}],
-    PreToolUse: [{matcher: "^mcp__", hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"] + (if $pl == "1" then [] else ["--gate"] end)
+    PreToolUse: [{matcher: "^mcp__", hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"] + (if $pl == "1" then [] else ["--gate", "--steps", $cv] end)
       + ($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(startswith("mcp__")))) | map(@sh) | join(" "))}]}]}}' > "$h/agents/$id.settings.json"
 }
 

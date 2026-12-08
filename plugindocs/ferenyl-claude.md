@@ -69,7 +69,7 @@ Each agent gets a model based on how hard the task is (`haiku` for simple, `sonn
 
 An agent's effort can be set at spawn (`--effort low|medium|high|xhigh|max`; the dashboard shows it next to the agent's MCP servers), and `drover.sh usage <id>` shows each agent's tokens by billing class (uncached input, cache writes, cache reads, output); killed agents are kept in `reports/usage.log`.
 
-MCP servers picked with `spawn --mcp` are pre-allowed whole only for planners (plan mode). Other agents may call the servers' read tools (names like get/list/search) without asking, and are asked before write tools, so an MCP write outside the git/PR flow waits for your yes just like the CLI one.
+MCP servers picked with `spawn --mcp` are pre-allowed whole only for planners (plan mode). Other agents may call the servers' read tools (names like get/list/search) without asking, and are asked before write tools, so an MCP write outside the git/PR flow waits for your yes just like the CLI one. Writes the flow covers (creating the PR, review comments, tracker comments, …) are pre-allowed for MCP as for the CLI.
 
 Agents in a directory Claude Code doesn't trust yet are only started after you approve it.
 
