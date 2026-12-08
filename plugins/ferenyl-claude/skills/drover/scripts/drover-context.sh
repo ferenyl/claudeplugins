@@ -34,7 +34,11 @@ if [[ -n ${DROVER_HID:-} ]]; then # this pane is the drover of one corral: look 
   elif [[ $src == resume && -n $old && $old != "$sid" ]]; then
     echo "This pane is drover $DROVER_HID; resume its own session with /resume $old"
   fi
-  jq -r '"Active drover \(.id), session \(.session) — you are the drover, use /ferenyl-claude:drover. Run drover.sh catchup \(.id), then re-arm the inbox Monitor with the Monitor tool, never Bash run_in_background (a /clear ends it, /compact does not): drover.sh inbox \(.id), timeout_ms 1800000."' "$r"
+  if [[ $src == compact ]]; then # the Monitor survives /compact (SKILL.md, the /compact text): re-arming it would only end the running one
+    jq -r '"Active drover \(.id), session \(.session) — you are the drover, use /ferenyl-claude:drover. The inbox Monitor keeps running after /compact: do not re-arm it."' "$r"
+  else
+    jq -r '"Active drover \(.id), session \(.session) — you are the drover, use /ferenyl-claude:drover. Run drover.sh catchup \(.id), then re-arm the inbox Monitor with the Monitor tool, never Bash run_in_background (a /clear ends it, /compact does not): drover.sh inbox \(.id), timeout_ms 1800000."' "$r"
+  fi
   agents "$r"
   [[ ! -f $D/$DROVER_HID/stories.json ]] || echo "Story mode: read $(cd "$(dirname "$0")/.." && pwd)/story.md; stories: drover.sh story $DROVER_HID list"
   exit 0

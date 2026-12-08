@@ -207,6 +207,17 @@ close_show() { # close the floating pane opened by the last `show` (if still ope
   jset 'del(.drover.show_pane)'
 }
 
+usage_json() { # agent|drover: its token usage by billing class from its current transcript (after /clear: the newest only), one JSON line; nothing if unknown
+  local tp
+  tp=$(jq -r '.transcript_path // empty' "$ROOT/$HID/status/$1.json" 2> /dev/null || true)
+  [[ -n $tp && -f $tp ]] || return 0
+  # one transcript line per content block repeats the message's usage: count each message id once
+  # shellcheck disable=SC2016
+  jq -cs --arg a "$1" 'map(select(.type == "assistant" and .message.usage)) | unique_by(.message.id) | map(.message.usage)
+    | {agent: $a, input: (map(.input_tokens // 0) | add // 0), cache_write: (map(.cache_creation_input_tokens // 0) | add // 0),
+       cache_read: (map(.cache_read_input_tokens // 0) | add // 0), output: (map(.output_tokens // 0) | add // 0), requests: length}' "$tp" 2> /dev/null || true
+}
+
 # shellcheck disable=SC2016
 task_mark() { # task-id agent: the task is running for agent (call after delivery succeeded); each dispatch restarts it
   tset --arg i "$1" --arg o "$2" '(.[] | select(.id == $i)) |= (.owner = $o | .state = "in_progress" | .attempts = ((.attempts // 0) + 1)
@@ -299,18 +310,19 @@ EOF
     UserPromptSubmit: [{hooks: [{type: "command", command: "\($c) busy \($f)"}]}],
     Stop: [{hooks: [{type: "command", command: "\($c) idle \($f)"}]}],
     Notification: [{matcher: "permission_prompt|elicitation_dialog", hooks: [{type: "command", command: "\($c) blocked \($f)"}]}],
-    PostToolUse: [{hooks: [{type: "command", command: "\($c) unblock \($f)"}]}]}
-    + (if $pl == "1" then {PreToolUse: [{matcher: "^mcp__", hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"] + ($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(startswith("mcp__")))) | map(@sh) | join(" "))}]}]} else {} end)}' > "$h/agents/$id.settings.json"
+    PostToolUse: [{hooks: [{type: "command", command: "\($c) unblock \($f)"}]}],
+    PreToolUse: [{matcher: "^mcp__", hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"] + (if $pl == "1" then [] else ["--gate"] end)
+      + ($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(startswith("mcp__")))) | map(@sh) | join(" "))}]}]}}' > "$h/agents/$id.settings.json"
 }
 
 launch() { # id where cwd model -- claude-args...
   local id=$1 where=$2 cwd=$3 model=$4 h="$ROOT/$HID" tab pane target
   shift 5
   trusted_at "$cwd" || { [[ ${trust:-} != --trust ]] && ! trusted "$cwd"; } || trust_dir "$cwd" # --trust (the user said yes) or a worktree of a trusted repo: no dialog
-  local perm=${PERM:-$(agent "$id" perm)} mcp=()
+  local perm=${PERM:-$(agent "$id" perm)} effort=${EFFORT:-$(agent "$id" effort)} mcp=()
   [[ ! -f $h/agents/$id.mcp.json ]] || mcp=(--strict-mcp-config --mcp-config "$h/agents/$id.mcp.json") # before another option: --mcp-config takes several values
   local cmd=("${CLEAN_ENV[@]}" "PATH=$DIR:$PATH" DROVER_AGENT=1 CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude --model "$model" --settings "$h/agents/$id.settings.json"
-    ${perm:+--permission-mode "$perm"} "${mcp[@]}" --append-system-prompt-file "$h/agents/$id.prompt.md" -n "$HID/$id" "$@")
+    ${perm:+--permission-mode "$perm"} ${effort:+--effort "$effort"} "${mcp[@]}" --append-system-prompt-file "$h/agents/$id.prompt.md" -n "$HID/$id" "$@")
   case $where in
     tab)
       tab=$(z new-tab --name "$id" --cwd "$cwd" --no-focus -- "${cmd[@]}")
@@ -564,6 +576,11 @@ case $cmd in
       dsid=$(jq -r '.session_id // empty' "$f" 2> /dev/null || true)
     fi
     [[ $fork == false || -n $dsid ]] || die "--fork: this session's id is unknown (no SessionStart hook record)"
+    if [[ $fork == true ]]; then # the drover runs on sonnet: a fork from another model re-reads the forked history uncached and drops that model's thinking
+      lt=${DROVER_TRANSCRIPT:-$(jq -r '.transcript_path // empty' "$ROOT/sessions/$(printf %s "$PWD" | md5sum | cut -c1-12).json" 2> /dev/null || true)}
+      lm=$([[ -f $lt ]] && jq -r 'select(.type == "assistant") | .message.model // empty' "$lt" 2> /dev/null | tail -n 1 || true)
+      [[ -z $lm || $lm == *sonnet* ]] || echo "warning: --fork from $lm onto the sonnet drover: the whole forked history is re-read uncached on sonnet and $lm's thinking is dropped; --brief alone is usually cheaper" >&2
+    fi
     HID=$(cut -c1-8 /proc/sys/kernel/random/uuid)
     slug=$(slugify "${slug,,}") S="corral-$slug-$HID"
     valid_id "$slug" slug
@@ -589,8 +606,8 @@ case $cmd in
     banner
     echo "The drover runs inside the corral (tab drover). Attach with the command above; this session can be closed."
     ;;
-  spawn) # spawn <hid> <id> <model> <tab|pane:<agent>> <cwd> <purpose> <first task> [--trust] [--story <sid>] [--task <tid>] [--perm <mode>] [--mcp a,b|none] [--allow "Bash(git status *),Bash(git diff *),…"]
-    HID=$1 id=$2 model=$3 where=$4 cwd=$(realpath "$5") purpose=$6 task=$7 trust='' story='' tid='' PERM='' ALLOW='' mcps=''
+  spawn) # spawn <hid> <id> <model> <tab|pane:<agent>> <cwd> <purpose> <first task> [--trust] [--story <sid>] [--task <tid>] [--perm <mode>] [--effort low|medium|high|xhigh|max] [--mcp a,b|none] [--allow "Bash(git status *),Bash(git diff *),…"]
+    HID=$1 id=$2 model=$3 where=$4 cwd=$(realpath "$5") purpose=$6 task=$7 trust='' story='' tid='' PERM='' ALLOW='' mcps='' EFFORT=''
     shift 7
     while (($#)); do
       case $1 in
@@ -599,12 +616,14 @@ case $cmd in
         --task) tid=${2:?--task needs a task id}; shift 2 ;;
         --perm) PERM=${2:?--perm needs a mode}; shift 2 ;;
         --mcp) mcps=${2:?--mcp needs a,b or none}; shift 2 ;;
+        --effort) EFFORT=${2:?--effort needs low|medium|high|xhigh|max}; shift 2 ;;
         --allow) ALLOW=${2:?--allow needs a list}; shift 2 ;;
         *) die "unknown option: $1" ;;
       esac
     done
     guard_outside
     [[ $PERM =~ ^[A-Za-z]*$ ]] || die "bad --perm: $PERM"
+    [[ -z $EFFORT || $EFFORT =~ ^(low|medium|high|xhigh|max)$ ]] || die "bad --effort: $EFFORT (low|medium|high|xhigh|max)"
     [[ -z $tid ]] || has_task "$tid"
     [[ ${id,,} != droverstatusui ]] || die "droverstatusui is reserved for the web user"
     [[ $id != drover ]] || die "drover is reserved"
@@ -622,6 +641,7 @@ case $cmd in
     if [[ -n $mcps ]]; then # validated before anything is written: an unknown server exits 2
       mcpcfg=$(mcp_config "$cwd" "$mcps") || exit 2
       for m in $(jq -r '.mcpServers | keys[]' <<< "$mcpcfg"); do
+        [[ $PERM == plan ]] || break # agents that can write: no whole-server allow; the PreToolUse gate (drover-readonly.sh --gate) allows read tools and asks before write tools
         [[ ,${ALLOW// /}, == *,mcp__$m,* ]] || ALLOW="${ALLOW:+$ALLOW,}mcp__$m"
       done
     fi
@@ -632,9 +652,10 @@ case $cmd in
     read -r tab pane < <(launch "$id" "$where" "$cwd" "$model" -- --session-id "$csid" -- "$task")
     # shellcheck disable=SC2015,SC2016
     jset --arg a "$id" --arg p "$purpose" --arg m "$model" --argjson t "$tab" --arg pn "$pane" \
-      --arg c "$csid" --arg d "$cwd" --arg tn "$( [[ $where == tab ]] && echo "$id" || agent "${where#pane:}" tab_name)" --arg s "$story" --arg pm "$PERM" --arg al "$ALLOW" --arg mc "$mcps" \
+      --arg c "$csid" --arg d "$cwd" --arg tn "$( [[ $where == tab ]] && echo "$id" || agent "${where#pane:}" tab_name)" --arg s "$story" --arg pm "$PERM" --arg al "$ALLOW" --arg mc "$mcps" --arg ef "$EFFORT" \
       '.agents[$a] = {purpose: $p, model: $m, tab_id: $t, tab_name: $tn, pane_id: $pn, claude_session_id: $c, cwd: $d, worktree: null, created: (now | todate)}
-        + if $s == "" then {} else {story: $s} end + if $pm == "" then {} else {perm: $pm} end + if $al == "" then {} else {allow: $al} end + if $mc == "" then {} else {mcp: $mc} end'
+        + if $s == "" then {} else {story: $s} end + if $pm == "" then {} else {perm: $pm} end + if $al == "" then {} else {allow: $al} end + if $mc == "" then {} else {mcp: $mc} end
+        + if $ef == "" then {} else {effort: $ef} end'
     if [[ $trust == --trust ]] && ! trusted_at "$cwd"; then # trust_dir failed: answer the dialog
       sleep 4
       z send-keys -p "$pane" Down Enter
@@ -796,7 +817,7 @@ case $cmd in
         if ((a >= 3)); then
           echo "max attempts: ask the user"
         elif ((a == 2)); then
-          echo "hint: suggest the next larger model"
+          echo "hint: suggest the next larger model; a switch mid-session (drover.sh model) re-reads the agent's whole context uncached and drops its thinking, so with a long context a fresh agent on the larger model, given the report path, can be cheaper"
         fi
         ;;
       *) die "task <HID> add <id> \"<title>\" [owner=O] [depends=a,b] [accept=\"x;y\"] | task <HID> set <task-id> key=value... [attempts+] | task <HID> next | task <HID> list [state]" ;;
@@ -1131,6 +1152,7 @@ case $cmd in
       done
     fi
     close_agent_pane "$id"
+    usage_json "$id" | jq -c '. + {at: (now | todate)}' >> "$ROOT/$HID/reports/usage.log" 2> /dev/null || true # its status file (transcript path) goes below
     untrust "$(agent "$id" cwd)"
     # shellcheck disable=SC2016
     jset --arg a "$id" 'del(.agents[$a], .branches[$a])'
@@ -1369,11 +1391,22 @@ case $cmd in
       done
     done
     ;;
+  usage) # usage <hid> — tokens per agent by billing class (uncached input, cache writes, cache reads, output, requests): live agents from their transcripts, killed ones from reports/usage.log
+    HID=$1 h="$ROOT/$HID"
+    {
+      printf 'agent\tinput\tcache_write\tcache_read\toutput\trequests\n'
+      for f in "$h"/status/*.json; do
+        [[ -f $f ]] || continue
+        usage_json "$(basename "$f" .json)"
+      done | jq -r '[.agent, .input, .cache_write, .cache_read, .output, .requests] | @tsv'
+      jq -r '[.agent + " (killed)", .input, .cache_write, .cache_read, .output, .requests] | @tsv' "$h/reports/usage.log" 2> /dev/null || true
+    } | awk -F'\t' '{ printf "%-24s %12s %12s %12s %10s %8s\n", $1, $2, $3, $4, $5, $6 }'
+    ;;
   help) # help [cmd] — usage of a command (no cmd: the command list)
     if [[ -n ${1:-} ]]; then
       grep -E "^  ${1//[^a-z_-]/}\) #" "${BASH_SOURCE[0]}" | sed 's/^[^#]*# //' | head -n 1 | grep . || die "no such command: $1"
     else
-      echo "commands: new spawn dispatch send report answer repos merge prlink flow show doc gc task story catchup pref inbox help model perm purpose approve move kill worktree worktrees rename flush read revive status close (mutating commands: <cmd> <HID> --force ...)"
+      echo "commands: new spawn dispatch send report answer repos merge prlink flow show doc gc task story catchup pref inbox help model perm purpose approve move kill worktree worktrees rename flush read revive status usage close (mutating commands: <cmd> <HID> --force ...)"
     fi
     ;;
   _order) HID=$1; order_tabs ;; # internal: watcher
@@ -1405,5 +1438,5 @@ case $cmd in
       notify "drover: $(sess)" "drover tab gone, run drover.sh revive $HID"
     fi
     ;;
-  *) die "commands: new spawn dispatch send report answer repos merge prlink flow show doc gc task story catchup pref inbox model move kill worktree worktrees rename flush read revive status close (mutating commands: <cmd> <HID> --force ...)" ;;
+  *) die "commands: new spawn dispatch send report answer repos merge prlink flow show doc gc task story catchup pref inbox model move kill worktree worktrees rename flush read revive status usage close (mutating commands: <cmd> <HID> --force ...)" ;;
 esac

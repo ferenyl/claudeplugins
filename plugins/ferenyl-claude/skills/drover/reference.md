@@ -2,7 +2,7 @@
 
 ```
 drover.sh new <slug> <project-dir> [--brief FILE] [--fork]   # session corral-<slug>-<HID>, prints HID=
-drover.sh spawn <HID> <id> <model> <tab|pane:<agent>> <cwd> "<purpose>" "<first task>" [--trust] [--story <sid>] [--task <tid>] [--perm auto|acceptEdits|plan|...] [--mcp a,b|none] [--allow "Bash(git status *),Bash(git diff *),…"]
+drover.sh spawn <HID> <id> <model> <tab|pane:<agent>> <cwd> "<purpose>" "<first task>" [--trust] [--story <sid>] [--task <tid>] [--perm auto|acceptEdits|plan|...] [--effort low|medium|high|xhigh|max] [--mcp a,b|none] [--allow "Bash(git status *),Bash(git diff *),…"]
 drover.sh dispatch <HID> <tid> [agent] [--fresh]    # --fresh: /clear first; idle agent gets the task (owner, in_progress, attempts+, id + acceptance sent)
 drover.sh send <HID> <to> drover "<msg>"   # exit 3 + inbox note if the target's input box holds text (user typing): retry later
 drover.sh answer <HID> <id> "<answer>"    # answers an agent's open `question:` (agents: report <HID> <id> <tid> question "<text>" [--options "a|b"])
@@ -29,6 +29,7 @@ drover.sh inbox <HID>                     # follow new inbox lines (Monitor comm
 drover.sh read <HID> <id> [lines]         # agent's screen (default 40 lines)
 drover.sh revive <HID>                    # session dead: recreate and relaunch agents with --resume
 drover.sh status <HID> [--all]            # agents, tasks (done hidden unless --all), stories, messages
+drover.sh usage <HID>                     # tokens per agent: uncached input, cache writes, cache reads, output, requests (killed agents from reports/usage.log)
 drover.sh story <HID> <cmd> ...           # story mode only, see story.md
 drover.sh close <HID> [--remove-worktrees|--keep-worktrees] # ends the whole session  ·  gc [days=30]: delete old shut-down corrals
 drover.sh pref [key [value]]        # get/set ~/.claude/drover/prefs.json (e.g. perm, flow)
