@@ -270,6 +270,14 @@ t_plugin_dir() { # a corral started from a checkout runs the drover on that chec
   grep -q "pdir=$(printf %q "$(cd "$S/../../.." && pwd)")" "$T/home/.claude/drover/$h/drover-launch.sh" || fail "launch script lacks this checkout's plugin dir"
   grep -q 'cmd+=(--plugin-dir "$pdir")' "$T/home/.claude/drover/$h/drover-launch.sh" || fail "no --plugin-dir in the launch command"
 }
+t_trust_nested_repo() { # Claude Code keys trust on the repo root; a repo nested in a trusted dir/repo is not trusted, a plain subdir of a trusted repo is
+  local H=$DROVER_HID n="$T/proj/nested"
+  mkdir -p "$n" "$T/proj/sub" && git -C "$n" init -q
+  D spawn "$H" a sonnet tab "$n" p t 2> /dev/null; [[ $? == 3 ]] || fail "nested repo under a trusted dir counted as trusted"
+  D spawn "$H" b sonnet tab "$T/proj/sub" p t > /dev/null 2>&1 || fail "plain subdir of a trusted dir refused"
+  D spawn "$H" c sonnet tab "$n" p t --trust > /dev/null 2>&1 || fail "--trust on nested repo failed"
+  jq -e --arg d "$n" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" > /dev/null || fail "--trust did not key the nested repo's root"
+}
 t_new_untrusted_note() { # new from an untrusted directory says the drover waits on the trust dialog
   local err out
   mkdir -p "$T/untrusted-new"

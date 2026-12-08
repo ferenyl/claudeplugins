@@ -318,7 +318,7 @@ EOF
 launch() { # id where cwd model -- claude-args...
   local id=$1 where=$2 cwd=$3 model=$4 h="$ROOT/$HID" tab pane target
   shift 5
-  trusted_at "$cwd" || { [[ ${trust:-} != --trust ]] && ! trusted "$cwd"; } || trust_dir "$cwd" # --trust (the user said yes) or a worktree of a trusted repo: no dialog
+  trusted "$cwd" || [[ ${trust:-} != --trust ]] || trust_dir "$cwd" # --trust: the user said yes
   local perm=${PERM:-$(agent "$id" perm)} effort=${EFFORT:-$(agent "$id" effort)} mcp=()
   [[ ! -f $h/agents/$id.mcp.json ]] || mcp=(--strict-mcp-config --mcp-config "$h/agents/$id.mcp.json") # before another option: --mcp-config takes several values
   local cmd=("${CLEAN_ENV[@]}" "PATH=$DIR:$PATH" DROVER_AGENT=1 CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude --model "$model" --settings "$h/agents/$id.settings.json"
@@ -521,12 +521,26 @@ plugin_dir() { # this plugin's root when drover.sh runs from a checkout, not the
   return 0
 }
 
-trusted() { # trusted_at, or a git worktree whose main worktree is
-  trusted_at "$1" || trusted_at "$(git -C "$1" worktree list --porcelain 2> /dev/null | sed -n '1s/^worktree //p')"
+trust_key() { # dir: the key Claude Code stores its trust under: the main checkout's root in a git repository or worktree, else the dir
+  local r
+  r=$(git -C "$1" worktree list --porcelain 2> /dev/null | sed -n '1s/^worktree //p')
+  echo "${r:-$1}"
+}
+
+trusted() { # as Claude Code decides it (code.claude.com permissions, workspace trust): in a repository the trust is keyed on the main checkout's root and does not reach nested repositories; outside one, a trusted ancestor covers the dir
+  local k
+  k=$(trust_key "$1")
+  if [[ $k != "$1" ]] || git -C "$1" rev-parse --git-dir > /dev/null 2>&1; then # in a repository: only its own key counts (a nested repo is not covered by its parent's trust)
+    jq -e --arg d "$k" '.projects[$d].hasTrustDialogAccepted == true' "$CLAUDE_JSON" > /dev/null 2>&1
+  else
+    trusted_at "$1"
+  fi
 }
 
 trust_dir() { # dir: mark it trusted in ~/.claude.json, so claude shows no trust dialog there; an entry drover creates is recorded in <HID>/trusted.json
-  local f t new=''
+  local f t new='' k
+  k=$(trust_key "$1")
+  set -- "$k"
   f=$(realpath "$CLAUDE_JSON") && t=$(mktemp "$f.drover.XXXXXX") || return 1
   jq -e --arg d "$1" '.projects | has($d)' "$f" > /dev/null 2>&1 || new=1
   if jq --arg d "$1" '.projects[$d] = ((.projects[$d] // {}) + {hasTrustDialogAccepted: true})' "$f" > "$t"; then mv "$t" "$f"; else rm -f "$t"; return 1; fi
@@ -665,7 +679,7 @@ case $cmd in
       '.agents[$a] = {purpose: $p, model: $m, tab_id: $t, tab_name: $tn, pane_id: $pn, claude_session_id: $c, cwd: $d, worktree: null, created: (now | todate)}
         + if $s == "" then {} else {story: $s} end + if $pm == "" then {} else {perm: $pm} end + if $al == "" then {} else {allow: $al} end + if $mc == "" then {} else {mcp: $mc} end
         + if $ef == "" then {} else {effort: $ef} end'
-    if [[ $trust == --trust ]] && ! trusted_at "$cwd"; then # trust_dir failed: answer the dialog
+    if [[ $trust == --trust ]] && ! trusted "$cwd"; then # trust_dir failed: answer the dialog
       sleep 4
       z send-keys -p "$pane" Down Enter
       echo "trust answered — verify: zellij -s $(sess) action dump-screen -p $pane"
