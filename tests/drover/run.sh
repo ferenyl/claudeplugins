@@ -263,6 +263,15 @@ t_fork_warning() { # F1
   err=$(DROVER_SESSION_ID=lsid DROVER_TRANSCRIPT="$T/launch-opus.jsonl" newcorral)
   hasnt "$err" "warning: --fork"
 }
+t_new_untrusted_note() { # new from an untrusted directory says the drover waits on the trust dialog
+  local err out
+  mkdir -p "$T/untrusted-new"
+  out=$(cd "$T/untrusted-new" && DROVER_HID= "$S/drover.sh" new u "$T/proj" 2> "$T/new.err") || true
+  sed -n 's/^HID=//p' <<< "$out" >> "$T/hids"
+  has "$(cat "$T/new.err")" "does not trust $T/untrusted-new"
+  err=$(newcorral)
+  hasnt "$err" "does not trust"
+}
 t_shellcheck() { # no new warnings (baseline on main: 5 lines with SC codes at -S warning)
   local n
   command -v shellcheck > /dev/null || return 0

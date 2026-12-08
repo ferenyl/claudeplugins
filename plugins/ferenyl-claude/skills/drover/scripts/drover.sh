@@ -605,6 +605,7 @@ case $cmd in
     echo "HID=$HID"
     banner
     echo "The drover runs inside the corral (tab drover). Attach with the command above; this session can be closed."
+    trusted "$PWD" || echo "note: Claude Code does not trust $PWD yet: the drover tab waits on the trust dialog; answer it when you attach (or run new from a trusted directory)" >&2
     ;;
   spawn) # spawn <hid> <id> <model> <tab|pane:<agent>> <cwd> <purpose> <first task> [--trust] [--story <sid>] [--task <tid>] [--perm <mode>] [--effort low|medium|high|xhigh|max] [--mcp a,b|none] [--allow "Bash(git status *),Bash(git diff *),…"]
     HID=$1 id=$2 model=$3 where=$4 cwd=$(realpath "$5") purpose=$6 task=$7 trust='' story='' tid='' PERM='' ALLOW='' mcps='' EFFORT=''
