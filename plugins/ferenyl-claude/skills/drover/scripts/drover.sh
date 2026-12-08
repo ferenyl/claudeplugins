@@ -397,7 +397,7 @@ This corral (HID $HID) was closed or its drover exited, and has been revived. Do
 EOF
   {
     echo '#!/usr/bin/env bash'
-    printf 'h=%q sid=%q lsid=%q fork=%q m=%q title=%q cwd=%q hid=%q dir=%q\n' "$h" "$sid" "$lsid" "$fork" "$m" "$title" "$(jq -r .drover_cwd "$(reg)")" "$HID" "$DIR"
+    printf 'h=%q sid=%q lsid=%q fork=%q m=%q title=%q cwd=%q hid=%q dir=%q pdir=%q\n' "$h" "$sid" "$lsid" "$fork" "$m" "$title" "$(jq -r .drover_cwd "$(reg)")" "$HID" "$DIR" "$(plugin_dir)"
     cat <<'EOS'
 echo $$ > "$h/drover.pid"
 cd "$cwd" || exit 1
@@ -407,6 +407,7 @@ for _ in $(seq 40); do # a 1x1 pane blocks claude on write; wait for a real size
   sleep 0.25
 done
 cmd=(env "PATH=$dir:$PATH" DROVER_HID="$hid" CLAUDE_CODE_FORCE_SESSION_PERSISTENCE=1 CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION=false claude --model "$m" -n "$title" --settings "$h/drover.settings.json")
+[[ -z $pdir ]] || cmd+=(--plugin-dir "$pdir")
 if compgen -G "$HOME/.claude/projects/*/$sid.jsonl" > /dev/null; then
   exec "${cmd[@]}" --resume "$sid" "$(< "$h/drover.prompt.revive")"
 elif [[ $fork == true ]]; then
@@ -511,6 +512,13 @@ trusted_at() { # dir or an ancestor accepted in claude's own config
     x=$(dirname "$x")
   done
   return 1
+}
+
+plugin_dir() { # this plugin's root when drover.sh runs from a checkout, not the installed plugin: the drover then loads the same skill and hooks as the scripts it calls
+  local p
+  p=$(cd "$DIR/../../.." 2> /dev/null && pwd) || return 0
+  [[ -f $p/.claude-plugin/plugin.json && $p != "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/"* ]] && echo "$p"
+  return 0
 }
 
 trusted() { # trusted_at, or a git worktree whose main worktree is

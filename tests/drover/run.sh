@@ -263,6 +263,13 @@ t_fork_warning() { # F1
   err=$(DROVER_SESSION_ID=lsid DROVER_TRANSCRIPT="$T/launch-opus.jsonl" newcorral)
   hasnt "$err" "warning: --fork"
 }
+t_plugin_dir() { # a corral started from a checkout runs the drover on that checkout's plugin (skill + hooks), not the installed one
+  local h
+  newcorral > /dev/null
+  h=$(tail -n 1 "$T/hids")
+  grep -q "pdir=$(printf %q "$(cd "$S/../../.." && pwd)")" "$T/home/.claude/drover/$h/drover-launch.sh" || fail "launch script lacks this checkout's plugin dir"
+  grep -q 'cmd+=(--plugin-dir "$pdir")' "$T/home/.claude/drover/$h/drover-launch.sh" || fail "no --plugin-dir in the launch command"
+}
 t_new_untrusted_note() { # new from an untrusted directory says the drover waits on the trust dialog
   local err out
   mkdir -p "$T/untrusted-new"
