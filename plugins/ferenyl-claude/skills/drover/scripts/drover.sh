@@ -884,7 +884,7 @@ case $cmd in
     HID=$1 h="$ROOT/$HID"
     echo "== inbox =="
     [[ ! -s $h/inbox/drover.log ]] || echo "last inbox line: $(($(date +%s) - $(stat -c %Y "$h/inbox/drover.log"))) s ago"
-    c=$(wc -l < "$h/inbox/drover.log" 2> /dev/null || echo 0)
+    c=$(wc -l 2> /dev/null < "$h/inbox/drover.log" || echo 0) # stderr first: a missing log (new corral) is no error
     [[ -n ${DROVER_AGENT:-} ]] || echo "$c" > "$h/inbox/offset" # the drover's next `inbox` resumes after these lines
     head -n "$c" "$h/inbox/drover.log" 2> /dev/null | tail -n 20 || true
     echo
