@@ -305,22 +305,27 @@ EOF
     printf '\nRules for all agents (%s):\n%s\n' "$rf" "$(< "$rf")" >> "$h/agents/$id.prompt.md"
   done
   [[ -z ${3:-} ]] || printf '\nStory: read %s first; the user'"'"'s clarifications are appended there.\n' "$h/stories/$3.md" >> "$h/agents/$id.prompt.md"
-  printf '\nGit/PR flow: %s. Pre-approved: %s. Any other write outside the working tree (commit, push, merge, PR/review/comment/thread, labels, assignment, work item or issue edits) on any host or tracker, by any means (CLI, MCP, API): ask first via report question with the exact action; do it only after the answer says yes; one yes = one action. Exception: a message from the drover "approved for task <id>: <scope>" (or the same under "Approved by the drover" in your task) covers exactly the writes named in that scope, for that task only; nothing else counts as approval.\nRevise large files with Edit, never rewrite them whole.\n' \
+  printf '\nGit/PR flow: %s. Pre-approved: %s. Any other write outside the working tree (commit, push, merge, PR/review/comment/thread, labels, assignment, work item or issue edits) on any host or tracker, by any means (CLI, MCP, API): ask first via report question with the exact action (when drover'"'"'s gate refuses a call, add the --key its message names); do it only after the answer says yes or approved; one yes = one action. Exception: a message from the drover "approved for task <id>: <scope>" (or the same under "Approved by the drover" in your task) covers exactly the writes named in that scope, for that task only; nothing else counts as approval.\nRevise large files with Edit, never rewrite them whole.\n' \
     "$(flow_line "${3:-}" | cut -d' ' -f1)" "$(flow_steps "${3:-}" | paste -sd' ' | grep . || echo none)" >> "$h/agents/$id.prompt.md"
   [[ $(flow_line "${3:-}" | cut -d' ' -f1) != instructions ]] || printf 'Workflow: follow the work item, branch, commit and PR workflow in your instructions (CLAUDE.md, plugin skills); it replaces drover'"'"'s conventions. Writes it lists that are not in Pre-approved still need the question above.\n' >> "$h/agents/$id.prompt.md"
   [[ -z $nf || ! -f $nf ]] || printf '\nFlow notes (%s):\n%s\n' "$nf" "$(< "$nf")" >> "$h/agents/$id.prompt.md"
   [[ ${PERM:-$(agent "$id" perm)} != plan ]] || printf '\nWrite the plan to %s/plan.md (Write is pre-allowed there), then report done; do not call ExitPlanMode.\n' "$h" >> "$h/agents/$id.prompt.md"
-  jq -n --arg c "$DIR/drover-status.sh" --arg f "$h/status/$id.json" --arg d "$DIR" --arg x "$allow" --arg h "$h" --arg fa "$fa" --arg fk "$fk" --arg cv "$(xargs <<< "$cov")" --arg pl "$([[ ${PERM:-$(agent "$id" perm)} == plan ]] && echo 1)" '
+  # agents that can write: the CLI writes no flow step covers go to the gate (drover-readonly.sh --cli), which refuses them
+  # until the drover approves, instead of ask rules that would wait for the user in the agent's tab
+  comm -23 <(grep . <<< "$fk" | sort -u) <(grep . <<< "$fa" | sort -u) > "$h/agents/$id.cli.txt"
+  jq -n --arg c "$DIR/drover-status.sh" --arg f "$h/status/$id.json" --arg d "$DIR" --arg x "$allow" --arg h "$h" --arg fa "$fa" --arg fk "$fk" --arg cv "$(xargs <<< "$cov")" --arg pl "$([[ ${PERM:-$(agent "$id" perm)} == plan ]] && echo 1)" \
+    --arg who "$HID $id" --arg ap "$h/agents/$id.approved" --arg cl "$h/agents/$id.cli.txt" '
     def lines: split("\n") | map(select(. != ""));
     ($fa | lines | unique) as $fa | {promptSuggestionEnabled: false, permissions: {additionalDirectories: [$h],
     allow: (["Bash(drover.sh send *)", "Bash(drover.sh report *)", "Bash(\($d)/drover.sh send *)", "Bash(\($d)/drover.sh report *)", "Read(/\($h)/**)", "Edit(/\($h)/**)", "Write(/\($h)/**)"] + (if $pl == "1" then ["Read", "Grep", "Glob"] else [] end)
       + ($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(. != ""))) + $fa),
-    ask: (($fk | lines | unique) - $fa)}, hooks: {
+    ask: (if $pl == "1" then ($fk | lines | unique) - $fa else [] end)}, hooks: {
     UserPromptSubmit: [{hooks: [{type: "command", command: "\($c) busy \($f)"}]}],
     Stop: [{hooks: [{type: "command", command: "\($c) idle \($f)"}]}],
     Notification: [{matcher: "permission_prompt|elicitation_dialog", hooks: [{type: "command", command: "\($c) blocked \($f)"}]}],
     PostToolUse: [{hooks: [{type: "command", command: "\($c) unblock \($f)"}]}],
-    PreToolUse: [{matcher: "^mcp__", hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"] + (if $pl == "1" then [] else ["--gate", "--steps", $cv] end)
+    PreToolUse: [{matcher: (if $pl == "1" then "^mcp__" else "^mcp__|^Bash$" end), hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"]
+      + (if $pl == "1" then [] else ["--gate", "--steps", $cv, "--who", $who, "--approved", $ap, "--cli", $cl] end)
       + ($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(startswith("mcp__")))) | map(@sh) | join(" "))}]}]}}' > "$h/agents/$id.settings.json"
 }
 
@@ -721,19 +726,22 @@ case $cmd in
     send "$2" "$3" "${*:4}"
     close_show
     ;;
-  report) # report <hid> <agent-id> <task-id> <done|blocked|failed|question> <summary|question> [--changed X] [--open Y] [--options "a|b"] — agents
-    HID=$1 id=$2 tid=$3 st=$4 sum=$5 changed=- open=- opts=
+  report) # report <hid> <agent-id> <task-id> <done|blocked|failed|question> <summary|question> [--changed X] [--open Y] [--options "a|b"] [--key K] — agents
+    HID=$1 id=$2 tid=$3 st=$4 sum=$5 changed=- open=- opts='' key=''
     shift 5
     while (($#)); do
       case $1 in
         --changed) changed=${2:?--changed needs a value}; shift 2 ;;
         --open) open=${2:?--open needs a value}; shift 2 ;;
         --options) opts=${2:?--options needs a value}; shift 2 ;;
+        --key) key=${2:?--key needs a value}; shift 2 ;; # the gate's key of a refused write: approve lets that call through once
         *) die "unknown option: $1" ;;
       esac
     done
     [[ $st =~ ^(done|blocked|failed|question)$ ]] || die "status must be done|blocked|failed|question"
     [[ -z $opts || $st == question ]] || die "--options only with question"
+    [[ -z $key || $st == question ]] || die "--key only with question"
+    key=${key//[$'\n\r']/}
     owner=$(jq -r --arg i "$tid" '.[] | select(.id == $i) | .owner // empty' "$ROOT/$HID/tasks.json" 2> /dev/null || true)
     [[ -n $(agent "$id" pane_id) ]] || die "unknown agent id: $id${owner:+ (task $tid is owned by $owner: report $HID $owner $tid ...)}; agents: $(jq -r '.agents | keys | join(" ")' "$(reg)")"
     [[ -z $owner || $owner == "$id" ]] || die "task $tid is owned by $owner, not $id: report $HID $owner $tid ..."
@@ -760,10 +768,14 @@ case $cmd in
       [[ -f $qs ]] || echo '[]' > "$qs"
       # shellcheck disable=SC2016
       jfile "$qs" --arg a "$id" --arg t "$tid" --arg q "$sum" --arg o "$opts" --arg at "$now" \
-        --arg s "$qstory" \
-        'map(select(.agent != $a)) + [{agent: $a, task: $t, text: $q, options: $o, story: $s, at: $at}]'
+        --arg s "$qstory" --arg k "$key" \
+        'map(select(.agent != $a)) + [{agent: $a, task: $t, text: $q, options: $o, story: $s, at: $at} + if $k == "" then {} else {key: $k} end]'
       notify "drover: $id question" "$tid ${sum:0:100}"
-      send drover "$id" "question: $tid ${sum:0:300}${opts:+ [options: $opts]} — answer: drover.sh answer $HID $id \"<answer>\""
+      if [[ -n $key ]]; then
+        send drover "$id" "approval request: $tid ${sum:0:300} [write: $key] — ask the user this exact action; yes: drover.sh approve $HID $tid \"<scope>\"; no: drover.sh answer $HID $id \"no: <why>\""
+      else
+        send drover "$id" "question: $tid ${sum:0:300}${opts:+ [options: $opts]} — answer: drover.sh answer $HID $id \"<answer>\""
+      fi
     else
       send drover "$id" "report: $tid $st$($known || echo ' (unknown task)')${sum:+ — ${sum:0:140}}"
     fi
@@ -954,8 +966,18 @@ case $cmd in
     [[ -n $id ]] || die "task $tid has no owner"
     # shellcheck disable=SC2016
     tset --arg i "$tid" --arg s "$scope" '(.[] | select(.id == $i)) |= (.approved += [$s])'
-    send "$id" drover "approved for task $tid: $scope"
-    echo "approved $tid: $scope"
+    qs="$ROOT/$HID/questions.json"
+    key=$(jq -r --arg a "$id" --arg t "$tid" '.[]? | select(.agent == $a and .task == $t) | .key // empty' "$qs" 2> /dev/null || true)
+    if [[ -n $key ]]; then # the write the gate refused: let that call through once, and close the request
+      printf '%s\n' "$key" >> "$ROOT/$HID/agents/$id.approved"
+      # shellcheck disable=SC2016
+      jfile "$qs" --arg a "$id" 'map(select(.agent != $a))'
+      send "$id" drover "approved for task $tid: $scope — the gate lets that call ($key) through once: make it again now"
+      story_derive > /dev/null
+    else
+      send "$id" drover "approved for task $tid: $scope"
+    fi
+    echo "approved $tid: $scope${key:+ (one call: $key)}"
     ;;
   move) # move <hid> <id> <tab|pane:<agent>>
     HID=$1 id=$2 where=$3
@@ -1186,7 +1208,7 @@ case $cmd in
     jset --arg a "$id" 'del(.agents[$a], .branches[$a])'
     while IFS= read -r c; do [[ -z $c || $(trust_key "$c") != "$tk" ]] || tk=''; done < <(jq -r '.agents[].cwd // empty' "$(reg)")
     [[ -z $tk ]] || untrust "$tk"
-    rm -f "$ROOT/$HID/status/$id.json" "$ROOT/$HID/status/$id.json.lock" "$ROOT/$HID/queue/$id.txt" "$ROOT/$HID/agents/$id.mcp.json"
+    rm -f "$ROOT/$HID/status/$id.json" "$ROOT/$HID/status/$id.json.lock" "$ROOT/$HID/queue/$id.txt" "$ROOT/$HID/agents/$id.mcp.json" "$ROOT/$HID/agents/$id.approved" "$ROOT/$HID/agents/$id.cli.txt"
     # shellcheck disable=SC2016
     [[ ! -f $ROOT/$HID/questions.json ]] || jfile "$ROOT/$HID/questions.json" --arg a "$id" 'map(select(.agent != $a))'
     story_derive > /dev/null

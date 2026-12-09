@@ -301,6 +301,31 @@ t_trust_nested_repo() { # Claude Code keys trust on the repo root; a repo nested
   D spawn "$H" c sonnet tab "$n" p t --trust > /dev/null 2>&1 || fail "--trust on nested repo failed"
   jq -e --arg d "$n" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" > /dev/null || fail "--trust did not key the nested repo's root"
 }
+t_gate_drover_approval() { # an uncovered write is refused with the way to ask the drover; approve lets that one call through once
+  local H=$DROVER_HID s cmd out ap
+  ap="$HOME/.claude/drover/$H/agents/dev.approved"
+  D task "$H" add t1 "x" owner=dev > /dev/null
+  D spawn "$H" dev sonnet tab "$T/proj" p t --mcp gh > /dev/null 2>&1
+  s=$(settings "$H" dev)
+  jtrue "$s" '.permissions.ask == []'
+  jtrue "$s" '.hooks.PreToolUse[0].matcher | test("Bash")'
+  cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<< "$s")
+  out=$(echo '{"tool_name":"mcp__gh__add_issue_comment","tool_input":{}}' | eval "$cmd")
+  has "$out" '"permissionDecision":"deny"'
+  has "$out" "report $H dev <task-id> question"
+  has "$out" "--key 'mcp__gh__add_issue_comment'"
+  out=$(echo '{"tool_name":"Bash","tool_input":{"command":"cd x && gh pr create --fill"}}' | eval "$cmd")
+  has "$out" '"permissionDecision":"deny"'
+  has "$out" "--key 'Bash(gh pr create *)'"
+  out=$(echo '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | eval "$cmd"); [[ -z $out ]] || fail "plain command touched: $out"
+  DROVER_AGENT=1 D report "$H" dev t1 question "comment on issue 3" --key mcp__gh__add_issue_comment > /dev/null
+  has "$(cat "$HOME/.claude/drover/$H/inbox/drover.log")" "approval request: t1"
+  D approve "$H" t1 "one comment on issue 3" > /dev/null
+  has "$(cat "$ap")" "mcp__gh__add_issue_comment"
+  out=$(echo '{"tool_name":"mcp__gh__add_issue_comment","tool_input":{}}' | eval "$cmd"); has "$out" '"permissionDecision":"allow"'
+  out=$(echo '{"tool_name":"mcp__gh__add_issue_comment","tool_input":{}}' | eval "$cmd"); has "$out" '"permissionDecision":"deny"'
+  jq -e 'length == 0' "$HOME/.claude/drover/$H/questions.json" > /dev/null || fail "approval request not closed"
+}
 t_kill_untrusts_repo_key() { # kill removes the trust drover added under the repo root's key, once no live agent shares it
   local H=$DROVER_HID n="$T/proj/kr" w
   mkdir -p "$n/sub" && git -C "$n" init -q
