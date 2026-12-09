@@ -1,5 +1,5 @@
 {
   "name": "ferenyl-claude",
-  "version": "0.14.15",
+  "version": "0.15.13",
   "description": "Orchestrate Claude agents in Zellij"
 }

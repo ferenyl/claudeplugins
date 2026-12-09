@@ -10,7 +10,7 @@ Installs a `SessionStart` hook that reloads active sessions after `/clear`, comp
 
 ## Skill: `drover`
 
-Starts a drover that herds a team of Claude agents. It creates a dedicated Zellij session (`corral-<name>-<id>`) with the drover itself running in its own Claude in the `drover` tab (default model `opus`), starts Claude agents with any purpose in tabs or panes, keeps track of them (even after `/clear`) and relays communication between them. Agents can also talk to each other directly. Work is broken down into bounded tasks with dependencies, reviewed by a separate agent and reported back.
+Starts a drover that herds a team of Claude agents. It creates a dedicated Zellij session (`corral-<name>-<id>`) with the drover itself running in its own Claude in the `drover` tab (always model `sonnet`; planning runs in a planner agent), starts Claude agents with any purpose in tabs or panes, keeps track of them (even after `/clear`) and relays communication between them. Agents can also talk to each other directly. Work is broken down into bounded tasks with dependencies, reviewed by a separate agent and reported back.
 
 ```mermaid
 flowchart TB
@@ -66,6 +66,10 @@ Or describe what you want to do and the skill loads automatically:
 The session is named after what you are working on plus a fixed id, e.g. `corral-auth-api-1a2b3c4d`. Attach with `zellij attach corral-<name>-<id>` (detach with Ctrl-o d); the launching session can then be closed. The launcher hands over with a brief file (`new --brief FILE`) and/or by forking its conversation (`new --fork`). Tab order is fixed: `corral` (dashboard with agents, tasks and messages) is always first, `drover` second; both are tracked by tab id and put back if you move them. The dashboard is recreated automatically if closed. If the drover tab or its Claude is gone, `revive` brings it back with `--resume`. `close` runs detached so the drover inside can shut its own session down. Mutating commands (`spawn`, `kill`, ...) are refused outside the drover pane unless `--force` is given as the second argument (`drover.sh <cmd> <HID> --force ...`).
 
 Each agent gets a model based on how hard the task is (`haiku` for simple, `sonnet` for normal implementation, `opus` for hard). `fable` is only used when you explicitly ask for it. Models are shown in the plan before start and can be changed at any time.
+
+An agent's effort can be set at spawn (`--effort low|medium|high|xhigh|max`; the dashboard shows it next to the agent's MCP servers), and `drover.sh usage <id>` shows each agent's tokens by billing class (uncached input, cache writes, cache reads, output); killed agents are kept in `reports/usage.log`.
+
+MCP servers picked with `spawn --mcp` are pre-allowed whole only for planners (plan mode). Other agents may call the servers' read tools (names like get/list/search) without asking, and are asked before write tools, so an MCP write outside the git/PR flow waits for your yes just like the CLI one. Writes the flow covers (creating the PR, review comments, tracker comments, …) are pre-allowed for MCP as for the CLI.
 
 Agents in a directory Claude Code doesn't trust yet are only started after you approve it.
 
