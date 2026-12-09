@@ -296,6 +296,13 @@ flow_patterns() { # step: Bash patterns of the CLI commands that perform it (MCP
   esac
 }
 
+gated_always() { # Bash patterns of remote writes that no flow step covers: always the drover's (the user's) approval
+  printf '%s\n' 'Bash(gh release *)' 'Bash(glab release *)' 'Bash(gh repo create *)' 'Bash(gh repo delete *)' 'Bash(gh repo edit *)' \
+    'Bash(gh repo rename *)' 'Bash(gh repo archive *)' 'Bash(gh workflow run *)' 'Bash(gh run rerun *)' 'Bash(gh run cancel *)' \
+    'Bash(gh api *-X *)' 'Bash(gh api *--method *)' 'Bash(gh api *-f *)' 'Bash(gh api *-F *)' 'Bash(gh api *--field *)' 'Bash(gh api *--raw-field *)' \
+    'Bash(gh api *--input *)'
+}
+
 write_files() { # id purpose [story]
   local id=$1 purpose=$2 h="$ROOT/$HID" allow=${ALLOW-$(agent "$1" allow)} cov s fa='' fk='' nf m
   # planners get every tool of their --mcp servers; agents that can write get no whole-server allow (the PreToolUse gate,
@@ -341,7 +348,8 @@ EOF
   [[ ${PERM:-$(agent "$id" perm)} != plan ]] || printf '\nWrite the plan to %s/plan.md (Write is pre-allowed there), then report done; do not call ExitPlanMode.\n' "$h" >> "$h/agents/$id.prompt.md"
   # agents that can write: the CLI writes no flow step covers go to the gate (drover-readonly.sh --cli), which refuses them
   # until the drover approves, instead of ask rules that would wait for the user in the agent's tab
-  comm -23 <(grep . <<< "$fk" | sort -u) <(grep . <<< "$fa" | sort -u) > "$h/agents/$id.cli.txt"
+  # gated in every mode: the flow's CLI writes no step covers, and remote writes no flow step ever covers
+  { comm -23 <(grep . <<< "$fk" | sort -u) <(grep . <<< "$fa" | sort -u); gated_always; } > "$h/agents/$id.cli.txt"
   jq -n --arg c "$DIR/drover-status.sh" --arg f "$h/status/$id.json" --arg d "$DIR" --arg x "$allow" --arg h "$h" --arg fa "$fa" --arg fk "$fk" --arg cv "$(xargs <<< "$cov")" --arg pl "$([[ ${PERM:-$(agent "$id" perm)} == plan ]] && echo 1)" \
     --arg who "$HID $id" --arg ap "$h/agents/$id.approved" --arg cl "$h/agents/$id.cli.txt" --arg md "${PERM:-$(agent "$id" perm)}" --arg sf "$h/agents/$id.settings.json" '
     def lines: split("\n") | map(select(. != ""));
