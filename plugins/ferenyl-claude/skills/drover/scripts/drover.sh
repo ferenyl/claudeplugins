@@ -234,7 +234,7 @@ usage_rows() { # the usage per agent as one JSON array [{agent, state: live|kill
         usage_json "$(basename "$f" .json)" | jq -c '. + {kind: "live"}'
       done
     fi
-    cat "$h/reports/usage.log" 2> /dev/null
+    cat "$h/reports/usage.log" 2> /dev/null || true # no usage.log until something is kept
   } | jq -cs 'def sum: {input: (map(.input) | add // 0), cache_write: (map(.cache_write) | add // 0), cache_read: (map(.cache_read) | add // 0),
         output: (map(.output) | add // 0), requests: (map(.requests) | add // 0)};
       [group_by(.agent)[] | (map(.kind // "killed") | if index("live") then "live" elif index("closed") then "closed" elif index("killed") then "killed" else "cleared" end) as $s
@@ -1499,7 +1499,7 @@ case $cmd in
     if [[ ${2:-} == --json ]]; then
       usage_rows
     elif [[ ${2:-} == --cached ]]; then
-      if [[ ! -s $c ]] || (($(date +%s) - $(stat -c %Y "$c") > 30)); then usage_table > "$c.$$" && mv "$c.$$" "$c"; fi
+      if [[ ! -s $c ]] || (($(date +%s) - $(stat -c %Y "$c") > 30)); then if usage_table > "$c.$$"; then mv "$c.$$" "$c"; else rm -f "$c.$$"; fi; fi
       cat "$c"
     else
       usage_table

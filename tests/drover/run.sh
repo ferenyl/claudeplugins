@@ -258,6 +258,10 @@ t_usage() { # F6
   out=$(D usage "$H")
   has "$out" "input"
   grep -qE '^dev +live +12 +100 +300 +12 +2$' <<< "$out" || fail "usage row: $out"
+  # no usage.log yet (nothing killed, cleared or closed): the dashboard's cached table still fills
+  [[ ! -e $HOME/.claude/drover/$H/reports/usage.log ]] || fail "usage.log exists too early"
+  D usage "$H" > /dev/null || fail "usage fails without usage.log"
+  has "$(D usage "$H" --cached)" "TOTAL"
   # a /clear moves the agent to a new transcript: the status hook keeps the old one's usage, the sum spans both
   echo '{"type":"assistant","message":{"id":"n1","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}}' > "$T/dev2.jsonl"
   jq -n --arg t "$T/dev2.jsonl" '{transcript_path: $t}' | "$S/drover-status.sh" busy "$HOME/.claude/drover/$H/status/dev.json" > /dev/null
