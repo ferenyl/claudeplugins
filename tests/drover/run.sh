@@ -271,6 +271,11 @@ t_usage() { # F6
   grep -qE '"agent":"dev".*"input":1,.*"kind":"killed"' "$HOME/.claude/drover/$H/reports/usage.log" || fail "usage.log: $(cat "$HOME/.claude/drover/$H/reports/usage.log" 2> /dev/null)"
   out=$(D usage "$H"); grep -qE '^dev +killed +13 ' <<< "$out" || fail "usage after kill: $out"
   has "$("$S/drover-dashboard.sh" "$H")" "== usage"
+  # a closed corral counts only usage.log: the drover's status file outlives close, and close already kept its usage
+  jq -n --arg t "$T/dev2.jsonl" '{state: "idle", transcript_path: $t}' > "$HOME/.claude/drover/$H/status/drover.json"
+  echo '{"agent":"drover","input":5,"cache_write":0,"cache_read":0,"output":5,"requests":1,"kind":"closed"}' >> "$HOME/.claude/drover/$H/reports/usage.log"
+  jq '.closed = true' "$HOME/.claude/drover/$H/registry.json" > "$T/reg.json" && mv "$T/reg.json" "$HOME/.claude/drover/$H/registry.json"
+  out=$(D usage "$H"); grep -qE '^drover +closed +5 ' <<< "$out" || fail "closed corral usage: $out"
 }
 t_task_hint_model_switch() { # F2
   local H=$DROVER_HID out

@@ -227,10 +227,13 @@ usage_rows() { # the usage per agent as one JSON array [{agent, state: live|kill
   # live transcripts plus what usage.log keeps (transcripts a /clear left, killed and closed agents), summed per agent
   local h="$ROOT/$HID" f
   {
-    for f in "$h"/status/*.json; do
-      [[ -f $f ]] || continue
-      usage_json "$(basename "$f" .json)" | jq -c '. + {kind: "live"}'
-    done
+    # a closed corral's usage is all in usage.log (close keeps it); the drover's status file outlives close and would count twice
+    if [[ $(jq -r '.closed // false' "$h/registry.json" 2> /dev/null) != true ]]; then
+      for f in "$h"/status/*.json; do
+        [[ -f $f ]] || continue
+        usage_json "$(basename "$f" .json)" | jq -c '. + {kind: "live"}'
+      done
+    fi
     cat "$h/reports/usage.log" 2> /dev/null
   } | jq -cs 'def sum: {input: (map(.input) | add // 0), cache_write: (map(.cache_write) | add // 0), cache_read: (map(.cache_read) | add // 0),
         output: (map(.output) | add // 0), requests: (map(.requests) | add // 0)};
