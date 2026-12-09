@@ -7,8 +7,9 @@ set -euo pipefail
 s=$1 f=$2
 t0=$(date +%s%N) # event order: a hook process that lost the race must not overwrite a later event
 id=$(basename "$f" .json) h=$(dirname "$(dirname "$f")")
+in=$(cat)
 if [[ $s == unblock ]]; then
-  [[ $(jq -r .state "$f" 2> /dev/null) == blocked ]] || { cat > /dev/null; exit 0; }
+  [[ $(jq -r .state "$f" 2> /dev/null) == blocked ]] || exit 0
   s=busy
 fi
 # one writer per status file: the previous state comes out of the lock, the new one goes in via a private temp file
@@ -20,7 +21,7 @@ ps=$(
   t=$(mktemp "$f.XXXXXX")
   if jq -c --arg s "$s" --argjson p "$p" --argjson ts "$t0" \
     '{state: $s, session_id: (.session_id // $p[3]), transcript_path: (.transcript_path // $p[4]), cwd: (.cwd // $p[5]), at: (now | todate), ts: $ts,
-      since: (if $p[0] == $s and $p[1] then $p[1] else (now | todate) end)}' > "$t"; then mv "$t" "$f"; else rm -f "$t"; fi
+      since: (if $p[0] == $s and $p[1] then $p[1] else (now | todate) end)}' <<< "$in" > "$t"; then mv "$t" "$f"; else rm -f "$t"; fi
   jq -r '.[0] // empty' <<< "$p"
 )
 [[ $ps != stale ]] || exit 0 # no side effects for a discarded event
@@ -46,3 +47,13 @@ if [[ $s == idle && $ps != idle && $id == drover && ${DROVER_COMPACT_AT:-120000}
 fi
 # story mode: blocked/unblocked agents move their stories in and out of waiting-for-user
 [[ $1 == busy || ! -f $h/stories.json ]] || "$(dirname "$0")/drover-story.sh" "$(basename "$h")" derive > /dev/null 2>&1 || true
+# the drover's inbox Monitor ends after 30 minutes (and on /clear): a drover turn may not end without one watching,
+# or agents' reports wait unseen. Once per stop (stop_hook_active): no loop if re-arming fails.
+if [[ $s == idle && $id == drover && -f $h/registry.json ]] && [[ $(jq -r '.stop_hook_active // false' <<< "$in" 2> /dev/null) != true ]]; then
+  wp=$(cat "$h/inbox/pid" 2> /dev/null || true)
+  if [[ ! $wp =~ ^[0-9]+$ ]] || ! grep -q "drover.sh inbox $hid" < <(tr '\0' ' ' < "/proc/$wp/cmdline" 2> /dev/null); then
+    unread=$(($(wc -l < "$h/inbox/drover.log" 2> /dev/null || echo 0) - $(cat "$h/inbox/offset" 2> /dev/null || echo 0)))
+    jq -nc --arg r "drover: the inbox Monitor is not running ($((unread > 0 ? unread : 0)) unread inbox line(s)). Run drover.sh catchup $hid, then re-arm it with the Monitor tool (never Bash run_in_background): drover.sh inbox $hid, timeout_ms 1800000." \
+      '{decision: "block", reason: $r}'
+  fi
+fi

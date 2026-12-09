@@ -317,7 +317,7 @@ t_gate_drover_approval() { # an uncovered write is refused with the way to ask t
   out=$(echo '{"tool_name":"Bash","tool_input":{"command":"cd x && gh pr create --fill"}}' | eval "$cmd")
   has "$out" '"permissionDecision":"deny"'
   has "$out" "--key 'Bash(gh pr create *)'"
-  out=$(echo '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | eval "$cmd"); [[ -z $out ]] || fail "plain command touched: $out"
+  out=$(echo '{"tool_name":"Bash","tool_input":{"command":"git status"}}' | eval "$cmd"); has "$out" '"permissionDecision":"allow"'
   DROVER_AGENT=1 D report "$H" dev t1 question "comment on issue 3" --key mcp__gh__add_issue_comment > /dev/null
   has "$(cat "$HOME/.claude/drover/$H/inbox/drover.log")" "approval request: t1"
   D approve "$H" t1 "one comment on issue 3" > /dev/null
@@ -325,6 +325,43 @@ t_gate_drover_approval() { # an uncovered write is refused with the way to ask t
   out=$(echo '{"tool_name":"mcp__gh__add_issue_comment","tool_input":{}}' | eval "$cmd"); has "$out" '"permissionDecision":"allow"'
   out=$(echo '{"tool_name":"mcp__gh__add_issue_comment","tool_input":{}}' | eval "$cmd"); has "$out" '"permissionDecision":"deny"'
   jq -e 'length == 0' "$HOME/.claude/drover/$H/questions.json" > /dev/null || fail "approval request not closed"
+}
+t_gate_prompting_mode_bash() { # in acceptEdits a command no rule covers goes to the drover; reads and allowed commands pass; --task lasts until the report
+  local H=$DROVER_HID s cmd out
+  D task "$H" add t1 "x" owner=dev > /dev/null
+  D spawn "$H" dev sonnet tab "$T/proj" p t --perm acceptEdits --allow "Bash(npm test *)" > /dev/null 2>&1
+  s=$(settings "$H" dev)
+  cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<< "$s")
+  b() { local r; r=$(jq -nc --arg c "$1" --arg d "$T/proj" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $d}' | eval "$cmd" | jq -r '.hookSpecificOutput.permissionDecision'); echo "${r:-none}"; }
+  [[ $(b 'ls -la | grep x 2>/dev/null') == allow ]] || fail "plain read not allowed"
+  [[ $(b 'grep -E "a|b" f') == allow ]] || fail "quoted pipe split the command"
+  [[ $(b 'npm test -- --ci') == allow ]] || fail "--allow rule not honoured"
+  [[ $(b 'cargo build --release') == deny ]] || fail "uncovered command not sent to the drover"
+  [[ $(b 'cat f > /tmp/x') == deny ]] || fail "read with a redirect passed"
+  [[ $(b $'cat <<EOF > /tmp/x\nhi\nEOF') == deny ]] || fail "heredoc redirect passed"
+  DROVER_AGENT=1 D report "$H" dev t1 question "cargo build" --key 'Bash(cargo build *)' > /dev/null
+  D approve "$H" t1 "builds" --task > /dev/null
+  [[ $(b 'cargo build') == allow && $(b 'cargo build --release') == allow ]] || fail "task approval not lasting"
+  DROVER_AGENT=1 D report "$H" dev t1 done "ok" > /dev/null
+  [[ $(b 'cargo build') == deny ]] || fail "task approval outlived the task"
+  [[ $(jq -nc --arg d "$T/proj" '{tool_name: "mcp__ha__batch", cwd: $d}' | eval "$cmd" | jq -r .hookSpecificOutput.permissionDecision) == deny ]] || fail "unknown MCP verb not sent to the drover"
+  idle "$H" dev
+  D perm "$H" dev auto > /dev/null 2>&1
+  cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<< "$(settings "$H" dev)")
+  [[ $(b 'cargo build') == none ]] || fail "auto mode: command not left to the classifier"
+}
+t_drover_stop_needs_monitor() { # a drover turn may not end without an inbox watcher; once per stop
+  local H=$DROVER_HID f out
+  f="$HOME/.claude/drover/$H/status/drover.json"
+  rm -f "$HOME/.claude/drover/$H/inbox/pid"
+  out=$(echo '{"stop_hook_active":false}' | "$S/drover-status.sh" idle "$f")
+  has "$out" '"decision":"block"'
+  has "$out" "drover.sh inbox $H"
+  echo '{}' | "$S/drover-status.sh" busy "$f" > /dev/null
+  out=$(echo '{"stop_hook_active":true}' | "$S/drover-status.sh" idle "$f"); [[ -z $out ]] || fail "blocked twice: $out"
+  echo '{}' | "$S/drover-status.sh" busy "$f" > /dev/null
+  echo "$$" > "$HOME/.claude/drover/$H/inbox/pid" # this shell is no inbox watcher
+  out=$(echo '{}' | "$S/drover-status.sh" idle "$f"); has "$out" '"decision":"block"'
 }
 t_kill_untrusts_repo_key() { # kill removes the trust drover added under the repo root's key, once no live agent shares it
   local H=$DROVER_HID n="$T/proj/kr" w

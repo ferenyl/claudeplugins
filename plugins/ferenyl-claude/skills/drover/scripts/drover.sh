@@ -314,7 +314,7 @@ EOF
   # until the drover approves, instead of ask rules that would wait for the user in the agent's tab
   comm -23 <(grep . <<< "$fk" | sort -u) <(grep . <<< "$fa" | sort -u) > "$h/agents/$id.cli.txt"
   jq -n --arg c "$DIR/drover-status.sh" --arg f "$h/status/$id.json" --arg d "$DIR" --arg x "$allow" --arg h "$h" --arg fa "$fa" --arg fk "$fk" --arg cv "$(xargs <<< "$cov")" --arg pl "$([[ ${PERM:-$(agent "$id" perm)} == plan ]] && echo 1)" \
-    --arg who "$HID $id" --arg ap "$h/agents/$id.approved" --arg cl "$h/agents/$id.cli.txt" '
+    --arg who "$HID $id" --arg ap "$h/agents/$id.approved" --arg cl "$h/agents/$id.cli.txt" --arg md "${PERM:-$(agent "$id" perm)}" --arg sf "$h/agents/$id.settings.json" '
     def lines: split("\n") | map(select(. != ""));
     ($fa | lines | unique) as $fa | {promptSuggestionEnabled: false, permissions: {additionalDirectories: [$h],
     allow: (["Bash(drover.sh send *)", "Bash(drover.sh report *)", "Bash(\($d)/drover.sh send *)", "Bash(\($d)/drover.sh report *)", "Read(/\($h)/**)", "Edit(/\($h)/**)", "Write(/\($h)/**)"] + (if $pl == "1" then ["Read", "Grep", "Glob"] else [] end)
@@ -325,7 +325,7 @@ EOF
     Notification: [{matcher: "permission_prompt|elicitation_dialog", hooks: [{type: "command", command: "\($c) blocked \($f)"}]}],
     PostToolUse: [{hooks: [{type: "command", command: "\($c) unblock \($f)"}]}],
     PreToolUse: [{matcher: (if $pl == "1" then "^mcp__" else "^mcp__|^Bash$" end), hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"]
-      + (if $pl == "1" then [] else ["--gate", "--steps", $cv, "--who", $who, "--approved", $ap, "--cli", $cl] end)
+      + (if $pl == "1" then [] else ["--gate", "--steps", $cv, "--who", $who, "--approved", $ap, "--cli", $cl, "--mode", $md, "--settings", $sf] end)
       + ($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(startswith("mcp__")))) | map(@sh) | join(" "))}]}]}}' > "$h/agents/$id.settings.json"
 }
 
@@ -761,6 +761,10 @@ case $cmd in
     # shellcheck disable=SC2016
     ! $known || tset --arg i "$tid" --arg at "$now" --arg s "$st" \
       '(.[] | select(.id == $i)) |= (if $s == "blocked" or $s == "question" then . else .state = $s | .finished_at = $at end)'
+    ap="$ROOT/$HID/agents/$id.approved" # approvals for the task end with it
+    if [[ $st =~ ^(done|failed)$ && -f $ap ]]; then
+      awk -F '\t' -v t="$tid" '!($1 == "task" && $2 == t)' "$ap" > "$ap.$$" && mv "$ap.$$" "$ap"
+    fi
     if [[ $st == question ]]; then # waits for `answer`; the story shows waiting-for-user meanwhile
       qs="$ROOT/$HID/questions.json"
       qstory=$(jq -r --arg i "$tid" '.[] | select(.id == $i) | .story // empty' "$ROOT/$HID/tasks.json" 2> /dev/null || true)
@@ -772,7 +776,7 @@ case $cmd in
         'map(select(.agent != $a)) + [{agent: $a, task: $t, text: $q, options: $o, story: $s, at: $at} + if $k == "" then {} else {key: $k} end]'
       notify "drover: $id question" "$tid ${sum:0:100}"
       if [[ -n $key ]]; then
-        send drover "$id" "approval request: $tid ${sum:0:300} [write: $key] — ask the user this exact action; yes: drover.sh approve $HID $tid \"<scope>\"; no: drover.sh answer $HID $id \"no: <why>\""
+        send drover "$id" "approval request: $tid ${sum:0:300} [write: $key] — ask the user this exact action (once / for this task / always for $id / no); yes: drover.sh approve $HID $tid \"<scope>\" [--task|--always|--times N]; no: drover.sh answer $HID $id \"no: <why>\""
       else
         send drover "$id" "question: $tid ${sum:0:300}${opts:+ [options: $opts]} — answer: drover.sh answer $HID $id \"<answer>\""
       fi
@@ -958,8 +962,17 @@ case $cmd in
     echo "$id purpose changed"
     banner
     ;;
-  approve) # approve <hid> <task-id> "<scope>" — task-scoped write approval, only after the user's explicit yes to that scope
-    HID=$1 tid=${2:?task id} scope=${3:?scope}
+  approve) # approve <hid> <task-id> "<scope>" [--times N|--task|--always] — write approval, only after the user's explicit yes to that scope
+    HID=$1 tid=${2:?task id} scope=${3:?scope} span=once times=1
+    shift 3
+    while (($#)); do
+      case $1 in
+        --times) times=${2:?--times needs a number}; [[ $times =~ ^[1-9][0-9]?$ ]] || die "--times: 1-99"; shift 2 ;;
+        --task) span=task; shift ;;
+        --always) span=always; shift ;; # until the agent is killed
+        *) die "unknown option: $1" ;;
+      esac
+    done
     guard_outside
     has_task "$tid"
     id=$(jq -r --arg i "$tid" '.[] | select(.id == $i) | .owner // empty' "$ROOT/$HID/tasks.json")
@@ -968,16 +981,22 @@ case $cmd in
     tset --arg i "$tid" --arg s "$scope" '(.[] | select(.id == $i)) |= (.approved += [$s])'
     qs="$ROOT/$HID/questions.json"
     key=$(jq -r --arg a "$id" --arg t "$tid" '.[]? | select(.agent == $a and .task == $t) | .key // empty' "$qs" 2> /dev/null || true)
-    if [[ -n $key ]]; then # the write the gate refused: let that call through once, and close the request
-      printf '%s\n' "$key" >> "$ROOT/$HID/agents/$id.approved"
+    if [[ -n $key ]]; then # the call the gate refused: let it through (once, N times, for the task or for good), and close the request
+      case $span in
+        once) for ((k = 0; k < times; k++)); do printf 'once\t%s\n' "$key"; done ;;
+        task) printf 'task\t%s\t%s\n' "$tid" "$key" ;;
+        always) printf 'always\t%s\n' "$key" ;;
+      esac >> "$ROOT/$HID/agents/$id.approved"
       # shellcheck disable=SC2016
       jfile "$qs" --arg a "$id" 'map(select(.agent != $a))'
-      send "$id" drover "approved for task $tid: $scope — the gate lets that call ($key) through once: make it again now"
+      how=$(case $span in once) ((times == 1)) && echo "once" || echo "$times times" ;; task) echo "until task $tid ends" ;; always) echo "from now on" ;; esac)
+      send "$id" drover "approved for task $tid: $scope — the gate lets $key through $how: make the call again now"
       story_derive > /dev/null
     else
+      [[ $span == once && $times == 1 ]] || die "--times/--task/--always need an open approval request (report … question --key) from $id"
       send "$id" drover "approved for task $tid: $scope"
     fi
-    echo "approved $tid: $scope${key:+ (one call: $key)}"
+    echo "approved $tid: $scope${key:+ ($key, ${how})}"
     ;;
   move) # move <hid> <id> <tab|pane:<agent>>
     HID=$1 id=$2 where=$3

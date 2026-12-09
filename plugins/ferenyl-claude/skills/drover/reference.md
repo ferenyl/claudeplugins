@@ -9,7 +9,7 @@ drover.sh answer <HID> <id> "<answer>"    # answers an agent's open `question:` 
 drover.sh model <HID> <id> <model>        # waits for idle
 drover.sh perm <HID> <id> <mode>          # waits for idle, relaunches it (--resume, same tab) in auto|acceptEdits|plan|default
 drover.sh purpose <HID> <id> "<text>"   # new purpose, relaunches (--resume)
-drover.sh approve <HID> <tid> "<scope>"   # task-scoped write approval (tasks.json .approved + message to the owner); only after the user's yes; after an `approval request` it also lets the refused call ([write: <key>]) through once
+drover.sh approve <HID> <tid> "<scope>" [--task|--always|--times N]   # task-scoped write approval (tasks.json .approved + message to the owner); only after the user's yes; after an `approval request` it also lets the refused call ([write: <key>]) through: once, N times, until the task ends or until the agent is killed
 drover.sh move <HID> <id> <tab|pane:<agent>>   # resumes the session in the new place
 drover.sh kill <HID> <id> [--now [--task todo|failed]] [--reason "<text>"]  # refuses busy/blocked or unreported in_progress; ask the user before --now; reason goes to messages.log + inbox  ·  rename <HID> <slug>  ·  flush <HID> <id> (deliver messages queued while blocked)
 drover.sh worktree <HID> <id> [base] [--branch <name>] [--repo <path>] [--story <sid>] | rm <id>   # branch default drover/<HID>/<id>, base default origin/HEAD; prints path (spawn cwd); rm keeps the branch
