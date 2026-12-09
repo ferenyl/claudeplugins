@@ -257,10 +257,20 @@ t_usage() { # F6
   jq -n --arg t "$tp" '{state: "idle", transcript_path: $t}' > "$HOME/.claude/drover/$H/status/dev.json"
   out=$(D usage "$H")
   has "$out" "input"
-  grep -qE '^dev +12 +100 +300 +12 +2$' <<< "$out" || fail "usage row: $out"
+  grep -qE '^dev +live +12 +100 +300 +12 +2$' <<< "$out" || fail "usage row: $out"
+  # a /clear moves the agent to a new transcript: the status hook keeps the old one's usage, the sum spans both
+  echo '{"type":"assistant","message":{"id":"n1","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":1}}}' > "$T/dev2.jsonl"
+  jq -n --arg t "$T/dev2.jsonl" '{transcript_path: $t}' | "$S/drover-status.sh" busy "$HOME/.claude/drover/$H/status/dev.json" > /dev/null
+  out=$(D usage "$H")
+  grep -qE '^dev +live +13 +100 +300 +13 +3$' <<< "$out" || fail "usage after /clear: $out"
+  grep -qE '^TOTAL +13 ' <<< "$out" || fail "usage total: $out"
+  has "$(D usage "$H" --cached)" "TOTAL"
+  [[ $(D usage "$H" --json | jq -c '.[0] | [.agent, .state, .input, .requests]') == '["dev","live",13,3]' ]] || fail "usage --json: $(D usage "$H" --json)"
+  jq -n --arg t "$T/dev2.jsonl" '{state: "idle", transcript_path: $t}' > "$HOME/.claude/drover/$H/status/dev.json"
   D kill "$H" dev > /dev/null 2>&1
-  grep -qE '"agent":"dev".*"input":12.*"output":12' "$HOME/.claude/drover/$H/reports/usage.log" || fail "usage.log: $(cat "$HOME/.claude/drover/$H/reports/usage.log" 2> /dev/null)"
-  out=$(D usage "$H"); has "$out" "dev (killed)"
+  grep -qE '"agent":"dev".*"input":1,.*"kind":"killed"' "$HOME/.claude/drover/$H/reports/usage.log" || fail "usage.log: $(cat "$HOME/.claude/drover/$H/reports/usage.log" 2> /dev/null)"
+  out=$(D usage "$H"); grep -qE '^dev +killed +13 ' <<< "$out" || fail "usage after kill: $out"
+  has "$("$S/drover-dashboard.sh" "$H")" "== usage"
 }
 t_task_hint_model_switch() { # F2
   local H=$DROVER_HID out

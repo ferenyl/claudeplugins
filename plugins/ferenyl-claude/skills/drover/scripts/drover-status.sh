@@ -22,10 +22,15 @@ ps=$(
   if jq -c --arg s "$s" --argjson p "$p" --argjson ts "$t0" \
     '{state: $s, session_id: (.session_id // $p[3]), transcript_path: (.transcript_path // $p[4]), cwd: (.cwd // $p[5]), at: (now | todate), ts: $ts,
       since: (if $p[0] == $s and $p[1] then $p[1] else (now | todate) end)}' <<< "$in" > "$t"; then mv "$t" "$f"; else rm -f "$t"; fi
-  jq -r '.[0] // empty' <<< "$p"
+  jq -r '"\(.[0] // "")\t\(.[4] // "")"' <<< "$p"
 )
 [[ $ps != stale ]] || exit 0 # no side effects for a discarded event
+IFS=$'\t' read -r ps ptp <<< "$ps"
 hid=$(basename "$h")
+ntp=$(jq -r '.transcript_path // empty' <<< "$in")
+if [[ -n $ptp && -n $ntp && $ptp != "$ntp" && -f $ptp ]]; then # a /clear started a new transcript: keep the old one's usage
+  "$(dirname "$0")/drover.sh" _bank "$hid" "$id" cleared "$ptp" > /dev/null 2>&1 || true
+fi
 if [[ $s == busy && $ps == blocked && -s $h/queue/$id.txt ]]; then # nothing flushes queued messages by itself
   echo "[drover-sh -> drover] $id unblocked, $(wc -l < "$h/queue/$id.txt") queued message(s): drover.sh flush $hid $id" >> "$h/inbox/drover.log"
 fi

@@ -29,7 +29,7 @@ drover.sh inbox <HID>                     # follow new inbox lines (Monitor comm
 drover.sh read <HID> <id> [lines]         # agent's screen (default 40 lines)
 drover.sh revive <HID>                    # session dead: recreate and relaunch agents with --resume
 drover.sh status <HID> [--all]            # agents, tasks (done hidden unless --all), stories, messages
-drover.sh usage <HID>                     # tokens per agent: uncached input, cache writes, cache reads, output, requests (killed agents from reports/usage.log)
+drover.sh usage <HID> [--json]            # tokens per agent and a total: uncached input, cache writes, cache reads, output, requests, over all its transcripts (reports/usage.log keeps those a /clear left, killed and closed agents and the drover); also on the corral dashboard; --json: an array for other tools
 drover.sh story <HID> <cmd> ...           # story mode only, see story.md
 drover.sh close <HID> [--remove-worktrees|--keep-worktrees] # ends the whole session  ·  gc [days=30]: delete old shut-down corrals
 drover.sh pref [key [value]]        # get/set ~/.claude/drover/prefs.json (e.g. perm, flow)

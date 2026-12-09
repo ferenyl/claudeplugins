@@ -28,6 +28,8 @@ jq -rn --slurpfile r "$h/registry.json" --argjson live "${panes:-null}" \
 while IFS=$'\x1f' read -r id model tab pane st age perm purpose; do
   printf '%-16s %-8s %-12s %-12s %-28s %-5s %-8s %s\n' "$id" "$model" "$tab" "$pane" "$st" "$age" "$perm" "$purpose"
 done
+echo; echo "== usage (tokens, all transcripts; refreshed every 30s) =="
+"$(dirname "$0")/drover.sh" usage "$1" --cached 2> /dev/null
 echo; echo "== files =="
 {
   for p in brief.md plan.md; do [[ ! -f $h/$p ]] || printf '%s\t-\t-\n' "$p"; done

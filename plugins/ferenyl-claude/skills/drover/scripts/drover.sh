@@ -207,9 +207,9 @@ close_show() { # close the floating pane opened by the last `show` (if still ope
   jset 'del(.drover.show_pane)'
 }
 
-usage_json() { # agent|drover: its token usage by billing class from its current transcript (after /clear: the newest only), one JSON line; nothing if unknown
-  local tp
-  tp=$(jq -r '.transcript_path // empty' "$ROOT/$HID/status/$1.json" 2> /dev/null || true)
+usage_json() { # agent|drover [transcript]: its token usage by billing class from that transcript (default: its current one), one JSON line; nothing if unknown
+  local tp=${2:-}
+  [[ -n $tp ]] || tp=$(jq -r '.transcript_path // empty' "$ROOT/$HID/status/$1.json" 2> /dev/null || true)
   [[ -n $tp && -f $tp ]] || return 0
   # one transcript line per content block repeats the message's usage: count each message id once (a line without one on its own);
   # lines are parsed one by one, so a half-written last line (the agent is writing) is skipped instead of failing the whole file
@@ -218,6 +218,32 @@ usage_json() { # agent|drover: its token usage by billing class from its current
     | (map(select(.message.id)) | unique_by(.message.id)) + map(select(.message.id | not)) | map(.message.usage)
     | {agent: $a, input: (map(.input_tokens // 0) | add // 0), cache_write: (map(.cache_creation_input_tokens // 0) | add // 0),
        cache_read: (map(.cache_read_input_tokens // 0) | add // 0), output: (map(.output_tokens // 0) | add // 0), requests: length}' 2> /dev/null || true
+}
+usage_bank() { # agent|drover kind [transcript]: keep that usage in reports/usage.log (kind: killed|closed|cleared: a /clear left that transcript)
+  usage_json "$1" "${3:-}" | jq -c --arg k "$2" '. + {kind: $k, at: (now | todate)}' >> "$ROOT/$HID/reports/usage.log" 2> /dev/null || true
+  rm -f "$ROOT/$HID/usage.cache"
+}
+usage_rows() { # the usage per agent as one JSON array [{agent, state: live|killed|closed|cleared, input, cache_write, cache_read, output, requests}]:
+  # live transcripts plus what usage.log keeps (transcripts a /clear left, killed and closed agents), summed per agent
+  local h="$ROOT/$HID" f
+  {
+    for f in "$h"/status/*.json; do
+      [[ -f $f ]] || continue
+      usage_json "$(basename "$f" .json)" | jq -c '. + {kind: "live"}'
+    done
+    cat "$h/reports/usage.log" 2> /dev/null
+  } | jq -cs 'def sum: {input: (map(.input) | add // 0), cache_write: (map(.cache_write) | add // 0), cache_read: (map(.cache_read) | add // 0),
+        output: (map(.output) | add // 0), requests: (map(.requests) | add // 0)};
+      [group_by(.agent)[] | (map(.kind // "killed") | if index("live") then "live" elif index("closed") then "closed" elif index("killed") then "killed" else "cleared" end) as $s
+        | {agent: .[0].agent, state: $s} + sum]'
+}
+usage_table() { # usage_rows as a table, with a total
+  usage_rows | jq -r 'def k: if . >= 1e6 then "\(. / 1e5 | floor / 10)M" elif . >= 1e3 then "\(. / 1e2 | floor / 10)k" else tostring end;
+      def row: [.agent, .state, (.input | k), (.cache_write | k), (.cache_read | k), (.output | k), (.requests | tostring)] | @tsv;
+      (["agent", "state", "input", "cache_write", "cache_read", "output", "requests"] | @tsv),
+      (.[] | row),
+      (if length > 0 then {agent: "TOTAL", state: ""} + (reduce .[] as $r ({}; reduce ($r | del(.agent, .state) | to_entries[]) as $e (.; .[$e.key] += $e.value))) | row else empty end)' |
+    awk -F'\t' '{ printf "%-24s %-8s %10s %12s %12s %10s %8s\n", $1, $2, $3, $4, $5, $6, $7 }'
 }
 
 # shellcheck disable=SC2016
@@ -1221,7 +1247,7 @@ case $cmd in
       done
     fi
     close_agent_pane "$id"
-    usage_json "$id" | jq -c '. + {at: (now | todate)}' >> "$ROOT/$HID/reports/usage.log" 2> /dev/null || true # its status file (transcript path) goes below
+    usage_bank "$id" killed # its status file (transcript path) goes below
     tk=$(trust_key "$(agent "$id" cwd)") # trust is recorded under the repo root's key, which other agents may share
     # shellcheck disable=SC2016
     jset --arg a "$id" 'del(.agents[$a], .branches[$a])'
@@ -1380,8 +1406,8 @@ case $cmd in
       done
     fi
     untrust
-    for id in $(jq -r '.agents | keys[]' "$(reg)"); do # keep the usage of agents still running, as kill does, before their status file (transcript path) goes
-      usage_json "$id" | jq -c '. + {at: (now | todate)}' >> "$h/reports/usage.log" 2> /dev/null || true
+    for id in drover $(jq -r '.agents | keys[]' "$(reg)"); do # keep the usage of the drover and the agents still running, as kill does
+      usage_bank "$id" closed
     done
     for id in $(jq -r '.agents | keys[]' "$(reg)"); do rm -f "$h/status/$id.json" "$h/status/$id.json.lock" "$h/queue/$id.txt"; done
     jset '.closed = true | .shutdown = true | del(.closing_at) | del(.remove_worktrees) | .agents = {}'
@@ -1465,17 +1491,18 @@ case $cmd in
       done
     done
     ;;
-  usage) # usage <hid> — tokens per agent by billing class (uncached input, cache writes, cache reads, output, requests): live agents from their transcripts, killed ones from reports/usage.log
-    HID=$1 h="$ROOT/$HID"
-    {
-      printf 'agent\tinput\tcache_write\tcache_read\toutput\trequests\n'
-      for f in "$h"/status/*.json; do
-        [[ -f $f ]] || continue
-        usage_json "$(basename "$f" .json)"
-      done | jq -r '[.agent, .input, .cache_write, .cache_read, .output, .requests] | @tsv'
-      jq -r '[.agent + " (killed)", .input, .cache_write, .cache_read, .output, .requests] | @tsv' "$h/reports/usage.log" 2> /dev/null || true
-    } | awk -F'\t' '{ printf "%-24s %12s %12s %12s %10s %8s\n", $1, $2, $3, $4, $5, $6 }'
+  usage) # usage <hid> [--cached|--json] — tokens per agent by billing class (uncached input, cache writes, cache reads, output, requests), over all its transcripts (a /clear starts a new one), with state live|killed|closed and a total; --cached: at most 30 s old (the dashboard); --json: one array, no total (for other tools, e.g. a web GUI)
+    HID=$1 h="$ROOT/$HID" c="$ROOT/$1/usage.cache"
+    if [[ ${2:-} == --json ]]; then
+      usage_rows
+    elif [[ ${2:-} == --cached ]]; then
+      if [[ ! -s $c ]] || (($(date +%s) - $(stat -c %Y "$c") > 30)); then usage_table > "$c.$$" && mv "$c.$$" "$c"; fi
+      cat "$c"
+    else
+      usage_table
+    fi
     ;;
+  _bank) HID=$1; usage_bank "$2" "$3" "$4" ;; # internal: from the status hook, when a /clear moved the agent (or drover) to a new transcript
   help) # help [cmd] — usage of a command (no cmd: the command list)
     if [[ -n ${1:-} ]]; then
       grep -E "^  ${1//[^a-z_-]/}\) #" "${BASH_SOURCE[0]}" | sed 's/^[^#]*# //' | head -n 1 | grep . || die "no such command: $1"
