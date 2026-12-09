@@ -776,7 +776,7 @@ case $cmd in
         'map(select(.agent != $a)) + [{agent: $a, task: $t, text: $q, options: $o, story: $s, at: $at} + if $k == "" then {} else {key: $k} end]'
       notify "drover: $id question" "$tid ${sum:0:100}"
       if [[ -n $key ]]; then
-        send drover "$id" "approval request: $tid ${sum:0:300} [write: $key] — ask the user this exact action (once / for this task / always for $id / no); yes: drover.sh approve $HID $tid \"<scope>\" [--task|--always|--times N]; no: drover.sh answer $HID $id \"no: <why>\""
+        send drover "$id" "approval request: $tid ${sum:0:300} [call: $key] — ask the user this exact action (once / for this task / always for $id / no); yes: drover.sh approve $HID $tid \"<scope>\" [--task|--always|--times N]; no: drover.sh answer $HID $id \"no: <why>\""
       else
         send drover "$id" "question: $tid ${sum:0:300}${opts:+ [options: $opts]} — answer: drover.sh answer $HID $id \"<answer>\""
       fi
