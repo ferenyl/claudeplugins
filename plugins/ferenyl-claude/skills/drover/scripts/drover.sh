@@ -211,11 +211,13 @@ usage_json() { # agent|drover: its token usage by billing class from its current
   local tp
   tp=$(jq -r '.transcript_path // empty' "$ROOT/$HID/status/$1.json" 2> /dev/null || true)
   [[ -n $tp && -f $tp ]] || return 0
-  # one transcript line per content block repeats the message's usage: count each message id once
+  # one transcript line per content block repeats the message's usage: count each message id once (a line without one on its own);
+  # lines are parsed one by one, so a half-written last line (the agent is writing) is skipped instead of failing the whole file
   # shellcheck disable=SC2016
-  jq -cs --arg a "$1" 'map(select(.type == "assistant" and .message.usage)) | unique_by(.message.id) | map(.message.usage)
+  jq -R 'fromjson? // empty' "$tp" 2> /dev/null | jq -cs --arg a "$1" 'map(select(.type == "assistant" and .message.usage))
+    | (map(select(.message.id)) | unique_by(.message.id)) + map(select(.message.id | not)) | map(.message.usage)
     | {agent: $a, input: (map(.input_tokens // 0) | add // 0), cache_write: (map(.cache_creation_input_tokens // 0) | add // 0),
-       cache_read: (map(.cache_read_input_tokens // 0) | add // 0), output: (map(.output_tokens // 0) | add // 0), requests: length}' "$tp" 2> /dev/null || true
+       cache_read: (map(.cache_read_input_tokens // 0) | add // 0), output: (map(.output_tokens // 0) | add // 0), requests: length}' 2> /dev/null || true
 }
 
 # shellcheck disable=SC2016
@@ -266,7 +268,14 @@ flow_patterns() { # step: Bash patterns of the CLI commands that perform it (MCP
 }
 
 write_files() { # id purpose [story]
-  local id=$1 purpose=$2 h="$ROOT/$HID" allow=${ALLOW-$(agent "$1" allow)} cov s fa='' fk='' nf
+  local id=$1 purpose=$2 h="$ROOT/$HID" allow=${ALLOW-$(agent "$1" allow)} cov s fa='' fk='' nf m
+  # planners get every tool of their --mcp servers; agents that can write get no whole-server allow (the PreToolUse gate,
+  # drover-readonly.sh --gate, allows read tools and asks before write tools). Decided here, so a perm switch follows it.
+  if [[ ${PERM:-$(agent "$id" perm)} == plan && -f $h/agents/$id.mcp.json ]]; then
+    for m in $(jq -r '.mcpServers | keys[]' "$h/agents/$id.mcp.json"); do
+      [[ ,${allow// /}, == *,mcp__$m,* ]] || allow="${allow:+$allow,}mcp__$m"
+    done
+  fi
   cov=" $(flow_steps "${3:-}" | tr '\n' ' ')"
   for s in $FLOW_STEPS; do
     if [[ $cov == *" $s "* ]]; then fa+=$'\n'$(flow_patterns "$s"); else fk+=$'\n'$(flow_patterns "$s"); fi
@@ -663,13 +672,9 @@ case $cmd in
     mcpcfg=''
     if [[ -n $mcps ]]; then # validated before anything is written: an unknown server exits 2
       mcpcfg=$(mcp_config "$cwd" "$mcps") || exit 2
-      for m in $(jq -r '.mcpServers | keys[]' <<< "$mcpcfg"); do
-        [[ $PERM == plan ]] || break # agents that can write: no whole-server allow; the PreToolUse gate (drover-readonly.sh --gate) allows read tools and asks before write tools
-        [[ ,${ALLOW// /}, == *,mcp__$m,* ]] || ALLOW="${ALLOW:+$ALLOW,}mcp__$m"
-      done
     fi
+    [[ -z $mcps ]] || (umask 077; printf '%s\n' "$mcpcfg" > "$ROOT/$HID/agents/$id.mcp.json") # the file holds server secrets; write_files reads its servers
     write_files "$id" "$purpose" "$story"
-    [[ -z $mcps ]] || (umask 077; printf '%s\n' "$mcpcfg" > "$ROOT/$HID/agents/$id.mcp.json") # the file holds server secrets
     [[ -z $tid ]] || task="$task $(task_text "$tid" "$id")"
     csid=$(cat /proc/sys/kernel/random/uuid)
     read -r tab pane < <(launch "$id" "$where" "$cwd" "$model" -- --session-id "$csid" -- "$task")
@@ -1176,9 +1181,11 @@ case $cmd in
     fi
     close_agent_pane "$id"
     usage_json "$id" | jq -c '. + {at: (now | todate)}' >> "$ROOT/$HID/reports/usage.log" 2> /dev/null || true # its status file (transcript path) goes below
-    untrust "$(agent "$id" cwd)"
+    tk=$(trust_key "$(agent "$id" cwd)") # trust is recorded under the repo root's key, which other agents may share
     # shellcheck disable=SC2016
     jset --arg a "$id" 'del(.agents[$a], .branches[$a])'
+    while IFS= read -r c; do [[ -z $c || $(trust_key "$c") != "$tk" ]] || tk=''; done < <(jq -r '.agents[].cwd // empty' "$(reg)")
+    [[ -z $tk ]] || untrust "$tk"
     rm -f "$ROOT/$HID/status/$id.json" "$ROOT/$HID/status/$id.json.lock" "$ROOT/$HID/queue/$id.txt" "$ROOT/$HID/agents/$id.mcp.json"
     # shellcheck disable=SC2016
     [[ ! -f $ROOT/$HID/questions.json ]] || jfile "$ROOT/$HID/questions.json" --arg a "$id" 'map(select(.agent != $a))'
@@ -1332,6 +1339,9 @@ case $cmd in
       done
     fi
     untrust
+    for id in $(jq -r '.agents | keys[]' "$(reg)"); do # keep the usage of agents still running, as kill does, before their status file (transcript path) goes
+      usage_json "$id" | jq -c '. + {at: (now | todate)}' >> "$h/reports/usage.log" 2> /dev/null || true
+    done
     for id in $(jq -r '.agents | keys[]' "$(reg)"); do rm -f "$h/status/$id.json" "$h/status/$id.json.lock" "$h/queue/$id.txt"; done
     jset '.closed = true | .shutdown = true | del(.closing_at) | del(.remove_worktrees) | .agents = {}'
     touch "$h/close.done"

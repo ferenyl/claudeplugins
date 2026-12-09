@@ -9,8 +9,9 @@ set -uo pipefail
 gate=0 steps=''
 [[ ${1:-} != --gate ]] || { gate=1; shift; }
 [[ ${1:-} != --steps ]] || { steps=" ${2:-} "; shift 2; }
-write=" set create add update upsert delete remove rm write edit put post patch send push merge install uninstall run exec execute start stop kill close open launch apply move rename index invalidate clear compile deploy commit approve assign cancel import export save toggle switch focus attach pipe broadcast reset restore trigger upload login logout reply link complete "
+write=" set create add update upsert delete remove rm write edit put post patch send push merge install uninstall run rerun exec execute start stop kill close open reopen launch apply move rename index invalidate clear compile deploy commit approve vote assign cancel import export save toggle switch focus attach pipe broadcast reset restore trigger upload login logout reply link complete submit dismiss mark unresolve transition lock unlock archive unarchive "
 read=" get list search find read query fetch resolve lookup describe show view outline inspect status info stats check validate diff explain analyze count browse "
+destroy=" delete remove rm uninstall kill reset "
 in=$(cat)
 tool=$(jq -r '.tool_name // empty' <<< "$in" 2> /dev/null) || exit 0
 [[ $tool == mcp__* ]] || exit 0
@@ -29,37 +30,45 @@ has() { local w; for w in "$@"; do [[ $tokens == *" $w "* ]] && return 0; done; 
 pr=0 issue=0
 { has pull && has request; } || has pr pullrequest mr mergerequest || { has merge && has request; } && pr=1
 has issue issues workitem wit || { has work && has item; } && issue=1
-covered() { # the flow step that covers this write, if any
+# the verb is the first token that is one ("merge request" / "pull request" name the object, not a merge):
+# get_merge_request reads, delete_merge_request writes, mark_all_notifications_read writes
+verb='' kind=''
+for t in $(sed -E 's/ merge requests? / mergerequest /g; s/ pull requests? / pullrequest /g' <<< "$tokens"); do
+  if [[ $write == *" $t "* ]]; then verb=$t kind=w; break; fi
+  if [[ $read == *" $t "* ]]; then verb=$t kind=r; break; fi
+done
+# resolving a review thread or comment changes it; resolve_library_id only looks something up
+[[ $verb != resolve ]] || ! has comment comments thread threads review reviews discussion discussions conversation || kind=w
+is() { [[ " $* " == *" $verb "* ]]; }
+covered() { # the flow step that covers this write, if any: the step's object and the verb it may use; never a delete
   local s
+  [[ $destroy != *" $verb "* ]] || return 1
   # a review whose input approves counts as review-approve, not review-post
   local approves=0
   jq -e '.tool_input | tostring | ascii_downcase | test("approve")' <<< "$in" > /dev/null 2>&1 && approves=1
   for s in $steps; do
     case $s in
-      pr | pr-draft) ((pr)) && has create && ! has review comment && { echo "$s"; return 0; } ;;
-      review-post | review-fix) ((pr && !approves)) && has comment comments review thread reply && ! has merge approve vote && { echo "$s"; return 0; } ;;
-      review-approve) ((pr)) && has approve vote review && ! has merge && { echo "$s"; return 0; } ;;
-      merge-pr) ((pr)) && has merge complete && ! has create && { echo "$s"; return 0; } ;;
-      tracker-comment) ((issue)) && has comment comments && { echo "$s"; return 0; } ;;
-      tracker-assign) ((issue)) && has assign assignee assignees && { echo "$s"; return 0; } ;;
-      tracker-status) ((issue)) && has close reopen state status transition && { echo "$s"; return 0; } ;;
-      tracker-link) ((issue)) && has link links relation && { echo "$s"; return 0; } ;;
+      pr | pr-draft) ((pr)) && is create open && ! has review reviews comment comments note notes thread threads discussion discussions reply && { echo "$s"; return 0; } ;;
+      review-post | review-fix) ((pr && !approves)) && is create add post reply submit write && has comment comments review thread threads reply note notes discussion discussions && ! has approve vote && { echo "$s"; return 0; } ;;
+      review-approve) ((pr)) && { is approve vote || { is create submit write add && has review; }; } && { echo "$s"; return 0; } ;;
+      merge-pr) ((pr)) && is merge complete && { echo "$s"; return 0; } ;;
+      tracker-comment) ((issue)) && is add create post reply write && has comment comments note notes && { echo "$s"; return 0; } ;;
+      tracker-assign) ((issue)) && is assign add update set && has assign assignee assignees && { echo "$s"; return 0; } ;;
+      tracker-status) ((issue)) && is close reopen update set transition && has close reopen state status transition && { echo "$s"; return 0; } ;;
+      tracker-link) ((issue)) && is add create link set update && has link links relation relations && { echo "$s"; return 0; } ;;
     esac
   done
   return 1
 }
-ok=0
-for t in $tokens; do
-  if [[ $write == *" $t "* ]]; then
+case $kind in
+  r) emit allow "drover: read-only MCP tool" ;;
+  w)
     ((gate)) || exit 0
     if s=$(covered); then
       emit allow "drover: MCP write covered by git/PR flow step $s"
     else
       emit ask "drover: MCP write tool - writes outside the working tree need a pre-approved flow step or the user's yes to this exact action"
     fi
-    exit 0
-  fi
-  [[ $read == *" $t "* ]] && ok=1
-done
-((ok)) || exit 0
-emit allow "drover: read-only MCP tool"
+    ;;
+esac
+exit 0

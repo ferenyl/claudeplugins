@@ -173,6 +173,28 @@ t_gate_flow_steps() { # F3 decision A: flow steps pre-approve the matching MCP w
   [[ $(echo '{"tool_name":"mcp__github__merge_pull_request"}' | "$S/drover-readonly.sh" --gate --steps "full merge-pr" | jq -r .hookSpecificOutput.permissionDecision) == allow ]] || fail "merge under merge-pr"
   [[ $(echo '{"tool_name":"mcp__gitlab__create_merge_request"}' | "$S/drover-readonly.sh" --gate --steps "merge-pr" | jq -r .hookSpecificOutput.permissionDecision) == ask ]] || fail "create mr counted as merge-pr"
 }
+t_gate_leading_verb() { # the first verb decides: object names (merge request, commit, index) are no writes; flow steps never cover a delete
+  local g=("$S/drover-readonly.sh" --gate --steps "pr review-post review-approve merge-pr tracker-comment tracker-link")
+  dec() { jq -nc --arg t "$1" '{tool_name: $t, tool_input: {}}' | "${g[@]}" | jq -r '.hookSpecificOutput.permissionDecision // empty'; }
+  [[ $(dec mcp__github__get_commit) == allow ]] || fail "get_commit not read"
+  [[ $(dec mcp__gitlab__get_merge_request) == allow ]] || fail "get_merge_request not read"
+  [[ $(dec mcp__gitlab__list_merge_requests) == allow ]] || fail "list_merge_requests not read"
+  [[ $(dec mcp__trace__get_index_health) == allow ]] || fail "get_index_health not read"
+  [[ $(dec mcp__gitlab__delete_merge_request) == ask ]] || fail "delete_merge_request covered by merge-pr"
+  [[ $(dec mcp__gitlab__update_merge_request) == ask ]] || fail "update_merge_request covered by merge-pr"
+  [[ $(dec mcp__gitlab__merge_merge_request) == allow ]] || fail "gitlab merge not under merge-pr"
+  [[ $(dec mcp__gitlab__approve_merge_request) == allow ]] || fail "gitlab approve not under review-approve"
+  [[ $(dec mcp__gitlab__create_merge_request_note) == allow ]] || fail "mr note not under review-post"
+  [[ $(jq -nc '{tool_name: "mcp__gitlab__create_merge_request_note"}' | "$S/drover-readonly.sh" --gate --steps "pr" | jq -r .hookSpecificOutput.permissionDecision) == ask ]] || fail "mr note counted as pr"
+  [[ $(jq -nc '{tool_name: "mcp__ado__repo_create_pull_request_thread"}' | "$S/drover-readonly.sh" --gate --steps "pr" | jq -r .hookSpecificOutput.permissionDecision) == ask ]] || fail "pr thread counted as pr"
+  [[ $(dec mcp__github__delete_issue_comment) == ask ]] || fail "delete_issue_comment covered by tracker-comment"
+  [[ $(dec mcp__github__delete_pending_pull_request_review) == ask ]] || fail "delete review covered by review-post"
+  [[ $(dec mcp__ado__wit_remove_work_item_link) == ask ]] || fail "remove link covered by tracker-link"
+  [[ $(dec mcp__github__resolve_review_thread) == ask ]] || fail "resolve_review_thread read as read-only"
+  [[ $(dec mcp__claude-artifacts__resolve_comment) == ask ]] || fail "resolve_comment read as read-only"
+  [[ $(dec mcp__github__mark_all_notifications_read) == ask ]] || fail "mark_all_notifications_read read as read-only"
+  [[ $(dec mcp__context7__resolve-library-id) == allow ]] || fail "resolve-library-id not read"
+}
 t_spawn_flow_steps_in_gate() { # the agent's gate gets the corral's flow steps
   local H=$DROVER_HID
   D flow "$H" pr > /dev/null
@@ -229,6 +251,7 @@ t_usage() { # F6
     echo '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":0,"output_tokens":5}}}'
     echo '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":2,"cache_creation_input_tokens":0,"cache_read_input_tokens":300,"output_tokens":7}}}'
     echo '{"type":"user","message":{"content":"x"}}'
+    printf '%s' '{"type":"assistant","message":{"id":"m3","usa' # the agent is still writing this line
   } > "$tp"
   D spawn "$H" dev sonnet tab "$T/proj" p t > /dev/null 2>&1
   jq -n --arg t "$tp" '{state: "idle", transcript_path: $t}' > "$HOME/.claude/drover/$H/status/dev.json"
@@ -277,6 +300,27 @@ t_trust_nested_repo() { # Claude Code keys trust on the repo root; a repo nested
   D spawn "$H" b sonnet tab "$T/proj/sub" p t > /dev/null 2>&1 || fail "plain subdir of a trusted dir refused"
   D spawn "$H" c sonnet tab "$n" p t --trust > /dev/null 2>&1 || fail "--trust on nested repo failed"
   jq -e --arg d "$n" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" > /dev/null || fail "--trust did not key the nested repo's root"
+}
+t_kill_untrusts_repo_key() { # kill removes the trust drover added under the repo root's key, once no live agent shares it
+  local H=$DROVER_HID n="$T/proj/kr" w
+  mkdir -p "$n/sub" && git -C "$n" init -q
+  D spawn "$H" a sonnet tab "$n" p t --trust > /dev/null 2>&1 || fail "--trust spawn failed"
+  D spawn "$H" b sonnet tab "$n/sub" p t > /dev/null 2>&1 || fail "second agent in the same repo refused"
+  D kill "$H" a > /dev/null 2>&1
+  jq -e --arg d "$n" '.projects[$d].hasTrustDialogAccepted == true' "$HOME/.claude.json" > /dev/null || fail "trust removed while agent b still works in the repo"
+  D kill "$H" b > /dev/null 2>&1
+  w=$(jq -r --arg d "$n" '.projects[$d] // empty' "$HOME/.claude.json")
+  [[ -z $w ]] || fail "trust drover added under $n left after the last agent was killed"
+}
+t_perm_switch_drops_mcp_allow() { # a planner switched to a writing mode loses its whole-server MCP allow and gets the gate
+  local H=$DROVER_HID s
+  D spawn "$H" planner opus tab "$T/proj" p t --perm plan --mcp gh > /dev/null 2>&1
+  jtrue "$(settings "$H" planner)" '.permissions.allow | index("mcp__gh")'
+  idle "$H" planner
+  D perm "$H" planner acceptEdits > /dev/null 2>&1
+  s=$(settings "$H" planner)
+  jtrue "$s" '(.permissions.allow | index("mcp__gh")) | not'
+  jtrue "$s" '.hooks.PreToolUse[0].hooks[0].command | test("--gate") and (test("mcp__gh") | not)'
 }
 t_new_untrusted_note() { # new from an untrusted directory says the drover waits on the trust dialog
   local err out
