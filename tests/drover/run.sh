@@ -336,6 +336,7 @@ t_gate_prompting_mode_bash() { # in acceptEdits a command no rule covers goes to
   [[ $(b 'ls -la | grep x 2>/dev/null') == allow ]] || fail "plain read not allowed"
   [[ $(b 'grep -E "a|b" f') == allow ]] || fail "quoted pipe split the command"
   [[ $(b 'npm test -- --ci') == allow ]] || fail "--allow rule not honoured"
+  [[ $(b 'git add b.txt') == allow ]] || fail "git add (index only) sent to the drover"
   [[ $(b 'cargo build --release') == deny ]] || fail "uncovered command not sent to the drover"
   [[ $(b 'cat f > /tmp/x') == deny ]] || fail "read with a redirect passed"
   [[ $(b $'cat <<EOF > /tmp/x\nhi\nEOF') == deny ]] || fail "heredoc redirect passed"

@@ -86,7 +86,8 @@ plain_read() { # segment: a command that only reads, with no redirect or substit
     cd | ls | pwd | cat | head | tail | wc | grep | egrep | rg | fd | which | type | file | stat | du | df | tree | echo | printf | true | false | test | '[' | diff | cmp | uniq | cut | tr | jq | date | basename | dirname | realpath | readlink) return 0 ;;
     find) [[ " $1 " != *' -exec'* && " $1 " != *' -ok'* && " $1 " != *' -delete '* && " $1 " != *' -fprint'* ]] && return 0 ;;
     sort) [[ " $1 " != *' -o'* && " $1 " != *' --output'* ]] && return 0 ;;
-    git) case $w2 in status | diff | log | show | rev-parse | ls-files | blame | grep | describe | shortlog) return 0 ;; esac ;;
+    # git reads, and git add/mv/stash (index and working tree only, nothing leaves the checkout); commit and push are flow steps
+    git) case $w2 in status | diff | log | show | rev-parse | ls-files | blame | grep | describe | shortlog | add | mv | stash) return 0 ;; esac ;;
   esac
   return 1
 }
