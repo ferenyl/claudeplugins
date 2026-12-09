@@ -44,6 +44,10 @@ granted() { # key: an approval of it from --approved (lines: once<TAB>key, task<
   awk -F '\t' -v k="$1" '$1 == "once" && $2 == k { found = 1 } END { exit !found }' "$approved" || return 1
   awk -F '\t' -v k="$1" '!d && $1 == "once" && $2 == k { d = 1; next } 1' "$approved" > "$approved.$$" && mv "$approved.$$" "$approved"
 }
+held() { # key: an approval of it exists (like granted, but a once is not used up)
+  [[ -n $approved && -f $approved ]] || return 1
+  awk -F '\t' -v k="$1" '($1 == "always" && $2 == k) || ($1 == "task" && $3 == k) || ($1 == "once" && $2 == k) { found = 1 } END { exit !found }' "$approved"
+}
 need() { # key what why: a call that needs the drover's approval
   if granted "$1"; then
     emit allow "drover: approved by the drover ($1)"
@@ -122,25 +126,37 @@ if [[ $tool == Bash ]]; then
   [[ -n $who ]] || exit 0
   cmd=$(jq -r '.tool_input.command // empty' <<< "$in")
   segs=$(split_cmd "$cmd")
-  while IFS= read -r seg; do # git/PR CLI writes no flow step covers: gated in every mode, ahead of any allow rule
-    [[ -n $cli && -s $cli ]] || break
+  # git/PR CLI writes no flow step covers (and remote writes none ever covers): gated in every mode, ahead of any allow
+  # rule. Every part of a chain is checked: an approval of one part (git commit) must not carry the rest (git push,
+  # gh release create). Nothing is used up until every part has passed.
+  keys='' done_segs=''
+  while IFS= read -r seg; do
+    [[ -n $cli && -s $cli && -n $seg ]] || continue
     while IFS= read -r p; do
       [[ $p == 'Bash('*')' ]] || continue
       g=${p#Bash(} g=${g%)}
       # shellcheck disable=SC2053 # $g is a glob, as in the permission rule
       if [[ $seg == $g || $seg == "${g% \*}" ]]; then
-        need "$p" "the command '${seg:0:200}'" "is a write outside the working tree that no step of the git/PR flow covers"
-        exit 0
+        held "$p" || { need "$p" "the command '${seg:0:200}'" "is a write outside the working tree that no flow step covers"; exit 0; }
+        keys+=$p$'\n' done_segs+=$seg$'\n'
+        break
       fi
     done < "$cli"
   done <<< "$segs"
-  ((prompts)) || exit 0
+  while IFS= read -r p; do [[ -z $p ]] || granted "$p" || true; done <<< "$keys" # use up once-approvals now that all passed
+  approved_seg() { [[ -n $done_segs ]] && grep -qxF -- "$1" <<< "$done_segs"; }
+  if ((!prompts)); then # auto/bypass: the classifier judges the rest; allow outright only if the rest only reads
+    [[ -n $keys ]] || exit 0
+    while IFS= read -r seg; do [[ -z $seg ]] || approved_seg "$seg" || plain_read "$seg" || exit 0; done <<< "$segs"
+    emit allow "drover: approved by the drover ($(grep . <<< "$keys" | tr '\n' ' '))"
+    exit 0
+  fi
   while IFS= read -r seg; do # a deny or ask rule of the user's stays theirs: Claude Code applies it
     [[ -z $seg ]] || ! { bash_rule deny "$seg" || bash_rule ask "$seg"; } || exit 0
   done <<< "$segs"
   while IFS= read -r seg; do # the first command no rule covers would wait for a yes in this tab
     [[ -n $seg ]] || continue
-    plain_read "$seg" || bash_rule allow "$seg" || granted "$(bash_key "$seg")" ||
+    approved_seg "$seg" || plain_read "$seg" || bash_rule allow "$seg" || granted "$(bash_key "$seg")" ||
       { need "$(bash_key "$seg")" "the command '${seg:0:200}'" "is not pre-allowed for this agent"; exit 0; }
   done <<< "$segs"
   emit allow "drover: read-only or allowed commands" # so a read Claude Code would not allow by itself asks no one

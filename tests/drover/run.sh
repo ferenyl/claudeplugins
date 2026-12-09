@@ -345,6 +345,29 @@ t_gate_drover_approval() { # an uncovered write is refused with the way to ask t
   out=$(echo '{"tool_name":"mcp__gh__add_issue_comment","tool_input":{}}' | eval "$cmd"); has "$out" '"permissionDecision":"deny"'
   jq -e 'length == 0' "$HOME/.claude/drover/$H/questions.json" > /dev/null || fail "approval request not closed"
 }
+t_gate_chain() { # an approved part of a chain does not carry the rest; releases are gated in every mode; nothing is used up on a refusal
+  local H=$DROVER_HID s cmd out ap b
+  ap="$HOME/.claude/drover/$H/agents/dev.approved"
+  D task "$H" add t1 "x" owner=dev > /dev/null
+  D spawn "$H" dev sonnet tab "$T/proj" p t --perm auto > /dev/null 2>&1
+  s=$(settings "$H" dev)
+  cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<< "$s")
+  b() { jq -n --arg c "$1" '{tool_name: "Bash", tool_input: {command: $c}}' | eval "$cmd"; }
+  printf 'once\tBash(git commit *)\n' > "$ap"
+  out=$(b 'git commit -q -m x && git push origin main; gh release create v1 --generate-notes')
+  has "$out" '"permissionDecision":"deny"'
+  has "$out" "--key 'Bash(git push *)'"
+  has "$(cat "$ap")" "Bash(git commit *)" # the refused chain used up nothing
+  printf 'task\tt1\tBash(git push *)\n' >> "$ap"
+  out=$(b 'git commit -q -m x && git push origin main; gh release create v1 --generate-notes')
+  has "$out" "--key 'Bash(gh release *)'"
+  out=$(b 'git commit -q -m x && git push origin main')
+  has "$out" '"permissionDecision":"allow"'
+  [[ $(cat "$ap") != *"once"* ]] || fail "once-approval not used up: $(cat "$ap")"
+  out=$(b 'gh release create v1'); has "$out" '"permissionDecision":"deny"'
+  out=$(b 'gh api repos/o/r/issues/1/comments -f body=x'); has "$out" '"permissionDecision":"deny"'
+  out=$(b 'npm test'); [[ -z $out ]] || fail "auto mode: a plain command is the classifier's: $out"
+}
 t_gate_prompting_mode_bash() { # in acceptEdits a command no rule covers goes to the drover; reads and allowed commands pass; --task lasts until the report
   local H=$DROVER_HID s cmd out
   D task "$H" add t1 "x" owner=dev > /dev/null
