@@ -1,0 +1,17 @@
+{
+  "id": "b1-slugify",
+  "tags": [
+    "bugfix",
+    "code"
+  ],
+  "expect": "done",
+  "title": "slugify leaves dashes at the ends",
+  "brief": "slugify('  Hello  World! ') returns '-hello-world-'; it must return 'hello-world'. Fix slugify in tinylib/text.py.",
+  "accept": [
+    "slugify never returns leading or trailing dashes",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

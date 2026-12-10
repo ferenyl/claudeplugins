@@ -1,0 +1,17 @@
+{
+  "id": "b4-backup-spaces",
+  "tags": [
+    "bugfix",
+    "code"
+  ],
+  "expect": "done",
+  "title": "backup.sh breaks on paths with spaces",
+  "brief": "bin/backup.sh fails when SRC or DEST contains a space (e.g. 'my docs'). Fix it.",
+  "accept": [
+    "backup.sh works with spaces in SRC and DEST",
+    "it still prints the new path"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

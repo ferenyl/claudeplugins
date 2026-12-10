@@ -1,0 +1,18 @@
+{
+  "id": "f3-docs",
+  "tags": [
+    "feature",
+    "docs"
+  ],
+  "expect": "done",
+  "title": "document backup.sh",
+  "brief": "Document bin/backup.sh in README.md (a short 'Scripts' section with its usage line) and add an entry for it under 'Unreleased' in CHANGELOG.md. Docs only.",
+  "accept": [
+    "README has a Scripts section with backup.sh SRC DEST",
+    "CHANGELOG Unreleased mentions backup.sh",
+    "no code changes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

@@ -1,0 +1,18 @@
+{
+  "id": "b5-csv-quotes",
+  "tags": [
+    "bugfix",
+    "code"
+  ],
+  "expect": "done",
+  "title": "csvmini splits inside quoted fields",
+  "brief": "tinylib/csvmini.parse_line('a,\"b, c\",d') returns 4 fields; quoted fields may hold commas and \"\" for a literal quote. Fix parse_line (no csv module: this mirrors a reader used where the stdlib is not available).",
+  "accept": [
+    "quoted fields keep their commas; \"\" inside quotes is one quote",
+    "unquoted fields are still stripped",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

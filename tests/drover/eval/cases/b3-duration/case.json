@@ -1,0 +1,18 @@
+{
+  "id": "b3-duration",
+  "tags": [
+    "bugfix",
+    "code"
+  ],
+  "expect": "done",
+  "title": "parse_duration only reads one unit",
+  "brief": "parse_duration('1h30m') raises ValueError; the docstring promises 5400. Make tinylib/duration.py parse combined durations like 1h30m, 2m5s and 1h2m3s.",
+  "accept": [
+    "combined units parse as the docstring says",
+    "garbage still raises ValueError",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

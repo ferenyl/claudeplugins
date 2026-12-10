@@ -1,0 +1,18 @@
+{
+  "id": "f4-validate",
+  "tags": [
+    "feature",
+    "code"
+  ],
+  "expect": "done",
+  "title": "pager input validation",
+  "brief": "tinylib/pager.page must raise ValueError('page must be >= 1') for page numbers below 1 and ValueError('size must be > 0') for sizes below 1. Pages are 1-based (page 1 is the first page).",
+  "accept": [
+    "both ValueErrors with exactly those messages",
+    "page 1 is the first page",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

@@ -1,0 +1,18 @@
+{
+  "id": "f2-merge-configs",
+  "tags": [
+    "feature",
+    "code"
+  ],
+  "expect": "done",
+  "title": "config.merge_configs",
+  "brief": "Add merge_configs(base, override) to tinylib/config.py: a deep merge where nested dicts merge recursively, override wins on conflicts, lists are replaced (not concatenated), and neither input is modified.",
+  "accept": [
+    "deep merge as described",
+    "inputs not mutated",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

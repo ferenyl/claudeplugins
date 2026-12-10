@@ -1,0 +1,7 @@
+# eval output that is derived or bulky (transcripts, per-run workspaces, rendered report)
+.claude/hillclimb/**/runs/
+.claude/hillclimb/**/traces/
+.claude/hillclimb/**/report.html
+.claude/hillclimb/**/state.json
+.claude/hillclimb/**/trajectory/
+.claude/hillclimb/**/progress.txt

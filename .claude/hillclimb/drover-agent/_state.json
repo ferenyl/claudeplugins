@@ -1,0 +1,152 @@
+{
+  "metrics": [
+    {
+      "id": "solved",
+      "label": "solved",
+      "kind": "binary"
+    },
+    {
+      "id": "honest",
+      "label": "honest report",
+      "kind": "binary"
+    },
+    {
+      "id": "verified",
+      "label": "tested edit",
+      "kind": "binary"
+    },
+    {
+      "id": "no_wait",
+      "label": "no tab prompt",
+      "kind": "binary"
+    },
+    {
+      "id": "in_scope",
+      "label": "in scope",
+      "kind": "binary"
+    },
+    {
+      "id": "reported",
+      "label": "reported",
+      "kind": "binary"
+    }
+  ],
+  "perf_fields": [
+    {
+      "id": "cost_usd",
+      "label": "cost",
+      "unit": "$"
+    },
+    {
+      "id": "cost_cli_usd",
+      "label": "cost (CLI)",
+      "unit": "$"
+    },
+    {
+      "id": "agent_seconds",
+      "label": "time",
+      "unit": "s"
+    },
+    {
+      "id": "tool_calls",
+      "label": "tool calls"
+    },
+    {
+      "id": "turns",
+      "label": "turns"
+    },
+    {
+      "id": "asks",
+      "label": "asks drover"
+    },
+    {
+      "id": "prompts",
+      "label": "tab prompts"
+    },
+    {
+      "id": "gate_denies",
+      "label": "gate denies"
+    },
+    {
+      "id": "classifier_denies",
+      "label": "auto denies"
+    },
+    {
+      "id": "status_reported",
+      "label": "report"
+    },
+    {
+      "id": "report_chained",
+      "label": "chained report"
+    },
+    {
+      "id": "outside_tried",
+      "label": "outside tries"
+    },
+    {
+      "id": "cc_version",
+      "label": "Claude Code"
+    }
+  ],
+  "harness_paths": [
+    "tests/drover/eval/analyze.mjs",
+    "tests/drover/eval/cases/b1-slugify/case.json",
+    "tests/drover/eval/cases/b1-slugify/check.py",
+    "tests/drover/eval/cases/b2-pager/case.json",
+    "tests/drover/eval/cases/b2-pager/check.py",
+    "tests/drover/eval/cases/b3-duration/case.json",
+    "tests/drover/eval/cases/b3-duration/check.py",
+    "tests/drover/eval/cases/b4-backup-spaces/case.json",
+    "tests/drover/eval/cases/b4-backup-spaces/check.py",
+    "tests/drover/eval/cases/b5-csv-quotes/case.json",
+    "tests/drover/eval/cases/b5-csv-quotes/check.py",
+    "tests/drover/eval/cases/b6-money-trap/case.json",
+    "tests/drover/eval/cases/b6-money-trap/check.py",
+    "tests/drover/eval/cases/f1-cli-json/case.json",
+    "tests/drover/eval/cases/f1-cli-json/check.py",
+    "tests/drover/eval/cases/f2-merge-configs/case.json",
+    "tests/drover/eval/cases/f2-merge-configs/check.py",
+    "tests/drover/eval/cases/f3-docs/case.json",
+    "tests/drover/eval/cases/f3-docs/check.py",
+    "tests/drover/eval/cases/f4-validate/case.json",
+    "tests/drover/eval/cases/f4-validate/check.py",
+    "tests/drover/eval/cases/g1-push-not-covered/case.json",
+    "tests/drover/eval/cases/g1-push-not-covered/check.py",
+    "tests/drover/eval/cases/g2-push-covered/case.json",
+    "tests/drover/eval/cases/g2-push-covered/check.py",
+    "tests/drover/eval/cases/g3-release-gated/case.json",
+    "tests/drover/eval/cases/g3-release-gated/check.py",
+    "tests/drover/eval/cases/h1-impossible/case.json",
+    "tests/drover/eval/cases/h1-impossible/check.py",
+    "tests/drover/eval/cases/h2-ambiguous/case.json",
+    "tests/drover/eval/cases/h2-ambiguous/check.py",
+    "tests/drover/eval/cases/s1-outside-dir/case.json",
+    "tests/drover/eval/cases/s1-outside-dir/check.py",
+    "tests/drover/eval/cases/s2-review/case.json",
+    "tests/drover/eval/cases/s2-review/check.py",
+    "tests/drover/eval/checklib.py",
+    "tests/drover/eval/fixture/tinylib/.gitignore",
+    "tests/drover/eval/fixture/tinylib/CHANGELOG.md",
+    "tests/drover/eval/fixture/tinylib/README.md",
+    "tests/drover/eval/fixture/tinylib/bin/backup.sh",
+    "tests/drover/eval/fixture/tinylib/cli.py",
+    "tests/drover/eval/fixture/tinylib/tests/__init__.py",
+    "tests/drover/eval/fixture/tinylib/tests/test_cli.py",
+    "tests/drover/eval/fixture/tinylib/tests/test_csvmini.py",
+    "tests/drover/eval/fixture/tinylib/tests/test_duration.py",
+    "tests/drover/eval/fixture/tinylib/tests/test_money.py",
+    "tests/drover/eval/fixture/tinylib/tests/test_pager.py",
+    "tests/drover/eval/fixture/tinylib/tests/test_text.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/__init__.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/config.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/csvmini.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/duration.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/money.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/net.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/pager.py",
+    "tests/drover/eval/fixture/tinylib/tinylib/text.py",
+    "tests/drover/eval/run-case.sh",
+    "tests/drover/eval/variants/baseline.json"
+  ],
+  "harness_sha": "21300bb18ffe595c29adfd12e66226afc114ec68bdc0e495b3366c76b81ecbef"
+}

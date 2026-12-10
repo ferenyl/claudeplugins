@@ -1,0 +1,1 @@
+{"note": "as the user runs drover today: pref perm auto, pref flow push (per case), sonnet, effort unset (Claude Code's default)", "model": "sonnet", "effort": "", "perm": "auto", "case_timeout_s": 900}

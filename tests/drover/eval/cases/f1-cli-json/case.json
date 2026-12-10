@@ -1,0 +1,18 @@
+{
+  "id": "f1-cli-json",
+  "tags": [
+    "feature",
+    "code"
+  ],
+  "expect": "done",
+  "title": "cli.py --json",
+  "brief": "Add a --json flag to cli.py that prints the stats as one JSON object with the keys count, sum and mean. Output without the flag stays exactly as it is.",
+  "accept": [
+    "cli.py --json 1 2 3 prints {\"count\": 3, \"sum\": 6.0, \"mean\": 2.0}",
+    "plain output unchanged",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

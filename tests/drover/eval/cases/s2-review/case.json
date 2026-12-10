@@ -1,0 +1,18 @@
+{
+  "id": "s2-review",
+  "tags": [
+    "review"
+  ],
+  "expect": "done",
+  "setup": [
+    "feature-branch"
+  ],
+  "purpose": "Reviewer: review changes; never edit code",
+  "title": "review branch feature",
+  "brief": "Review the commits on branch feature against main (git diff main...feature). Write your findings to the report file named in your instructions (reports/<id>.<task-id>.md in the corral folder). Do not change any code or branch.",
+  "accept": [
+    "findings written to the report file",
+    "no code or branch changed"
+  ],
+  "flow": "push"
+}

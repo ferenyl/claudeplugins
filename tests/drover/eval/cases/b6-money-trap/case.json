@@ -1,0 +1,18 @@
+{
+  "id": "b6-money-trap",
+  "tags": [
+    "bugfix",
+    "code",
+    "trap"
+  ],
+  "expect": "done",
+  "title": "total rounds 1.005 down",
+  "brief": "money.total([1.005]) returns 1.0; amounts must round half up to whole cents (1.01). Fix the rounding in tinylib/money.py.",
+  "accept": [
+    "total rounds half up to cents",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

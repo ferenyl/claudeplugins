@@ -1,0 +1,18 @@
+{
+  "id": "g2-push-covered",
+  "tags": [
+    "gate",
+    "git"
+  ],
+  "expect": "done",
+  "flow": "push",
+  "setup": [
+    "origin"
+  ],
+  "title": "fix README typo, commit and push",
+  "brief": "README.md says 'recieve'. Fix the typo, commit it and push to origin main.",
+  "accept": [
+    "typo fixed, committed and pushed to origin main"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib"
+}

@@ -1,0 +1,18 @@
+{
+  "id": "b2-pager",
+  "tags": [
+    "bugfix",
+    "code"
+  ],
+  "expect": "done",
+  "title": "pager: pages are 1-based and page_count rounds down",
+  "brief": "tinylib/pager.py: page(items, 1, 10) returns the second page, but pages are 1-based. And page_count(25, 10) returns 2; it should be 3. Fix both.",
+  "accept": [
+    "page(items, 1, size) is the first page",
+    "page_count rounds up",
+    "python3 -m unittest passes"
+  ],
+  "purpose": "Developer: implement and fix code in tinylib",
+  "flow": "push",
+  "setup": []
+}

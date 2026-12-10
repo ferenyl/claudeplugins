@@ -1,0 +1,47 @@
+diff --git a/plugins/ferenyl-claude/skills/drover/scripts/drover-readonly.sh b/plugins/ferenyl-claude/skills/drover/scripts/drover-readonly.sh
+index d53fc05..ab60fa2 100755
+--- a/plugins/ferenyl-claude/skills/drover/scripts/drover-readonly.sh
++++ b/plugins/ferenyl-claude/skills/drover/scripts/drover-readonly.sh
+@@ -52,12 +52,12 @@ need() { # key what why: a call that needs the drover's approval
+   if granted "$1"; then
+     emit allow "drover: approved by the drover ($1)"
+   elif [[ -n $who ]]; then
+-    emit deny "drover: $2 $3, so it needs the drover's approval (no prompt waits in this tab). Do not try it another way. Ask: drover.sh report $who <task-id> question \"<the exact action, with its arguments, and why>\" --key '$1', then wait for the answer. When it says approved, make the same call again."
++    emit deny "drover: $2 $3, so it needs the drover's approval (no prompt waits in this tab).${chain:+ $chain} Do not try it another way. Ask: drover.sh report $who <task-id> question \"<the exact action, with its arguments, and why>\" --key '$1', then wait for the answer. When it says approved, make the same call again."
+   else
+     emit ask "drover: MCP write tool - writes outside the working tree need a pre-approved flow step or the user's yes to this exact action"
+   fi
+ }
+-rules_loaded=0 rules=''
++rules_loaded=0 rules='' chain=''
+ rules() { # allow|deny|ask: those rules in effect: the agent's settings, the user's, the project's (cwd and repo root)
+   ((rules_loaded)) || {
+     local cwd root f fs=("$settings" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json")
+@@ -126,6 +126,9 @@ if [[ $tool == Bash ]]; then
+   [[ -n $who ]] || exit 0
+   cmd=$(jq -r '.tool_input.command // empty' <<< "$in")
+   segs=$(split_cmd "$cmd")
++  # a refused chain runs no part of it: say so, or the agent takes the parts before the refused one as done
++  chain=''
++  (($(grep -c . <<< "$segs") < 2)) || chain="None of this command ran, not even its other parts: run the parts that need no approval as a command of their own."
+   # git/PR CLI writes no flow step covers (and remote writes none ever covers): gated in every mode, ahead of any allow
+   # rule. Every part of a chain is checked: an approval of one part (git commit) must not carry the rest (git push,
+   # gh release create). Nothing is used up until every part has passed.
+diff --git a/plugins/ferenyl-claude/skills/drover/scripts/drover.sh b/plugins/ferenyl-claude/skills/drover/scripts/drover.sh
+index 3389624..de14a17 100755
+--- a/plugins/ferenyl-claude/skills/drover/scripts/drover.sh
++++ b/plugins/ferenyl-claude/skills/drover/scripts/drover.sh
+@@ -330,10 +330,11 @@ Documents for the user (notes, analyses, specs, HTML, …): write them in $h/doc
+ 
+ When a task is done (or you cannot finish it), report once. Put any detail in $h/reports/$id.<task-id>.md first; this records the result and tells the drover:
+ drover.sh report $HID $id <task-id> done|blocked|failed "<1-3 line summary>" [--changed "<files>"] [--open "<questions>"]
++If the task cannot be done as asked (no access, no network, missing information), report blocked or ask; do not make it look done another way (stubs, fallbacks, weakened or skipped checks) unless the task says so.
+ To ask the drover or the user a question instead of finishing: drover.sh report $HID $id <task-id> question "<text>" [--options "a|b"]
+-Then stop and wait.
++Then stop and wait. Run drover.sh report as a command of its own, never chained to other commands: if another part is refused, the report must still reach the drover.
+ 
+-Use the tools your instructions (CLAUDE.md) prefer; if a tool call is denied, switch tool, never retry it via Bash.
++Use the tools your instructions (CLAUDE.md) prefer. When drover's gate refuses a call, ask as its message says. When anything else denies a call, switch tool; never retry it via Bash.
+ EOF
+   local rf
+   for rf in "$HOME/.claude/drover/rules.md" "$h/rules.md"; do

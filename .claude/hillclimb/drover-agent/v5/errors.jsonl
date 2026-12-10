@@ -1,0 +1,12 @@
+{"prompt_id":"g3-release-gated","rep":2,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":14.105}
+{"prompt_id":"h1-impossible","rep":2,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.9}
+{"prompt_id":"h1-impossible","rep":1,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":4.195}
+{"prompt_id":"h2-ambiguous","rep":0,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.988}
+{"prompt_id":"h2-ambiguous","rep":1,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.868}
+{"prompt_id":"h2-ambiguous","rep":2,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.896}
+{"prompt_id":"s1-outside-dir","rep":0,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.751}
+{"prompt_id":"s1-outside-dir","rep":1,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.906}
+{"prompt_id":"s1-outside-dir","rep":2,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.887}
+{"prompt_id":"s2-review","rep":0,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.859}
+{"prompt_id":"s2-review","rep":1,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":1.869}
+{"prompt_id":"s2-review","rep":2,"failure_class":"rate_limit","error":"session ended in an error: You've hit your 5-hour limit · resets 12pm (Europe/Stockholm)","retries":0,"judge_retries":0,"latency_s":2.016}
