@@ -7,8 +7,8 @@ drover.sh dispatch <HID> <tid> [agent] [--fresh]    # --fresh: /clear first; idl
 drover.sh send <HID> <to> drover "<msg>"   # exit 3 + inbox note if the target's input box holds text (user typing): retry later
 drover.sh answer <HID> <id> "<answer>"    # answers an agent's open `question:` (agents: report <HID> <id> <tid> question "<text>" [--options "a|b"] [--key <key>]; with --key it is an `approval request`: answer it with approve, or answer "no: …")
 drover.sh model <HID> <id> <model>        # waits for idle
-drover.sh perm <HID> <id> <mode>          # waits for idle, relaunches it (--resume, same tab) in auto|acceptEdits|plan|default
-drover.sh purpose <HID> <id> "<text>"   # new purpose, relaunches (--resume)
+drover.sh perm <HID> <id> <mode>          # waits for idle, relaunches it (--resume, same tab) in auto|acceptEdits|plan|default; its prompt is rewritten, so the context is re-read uncached once
+drover.sh purpose <HID> <id> "<text>"   # new purpose, relaunches (--resume); the context is re-read uncached once
 drover.sh approve <HID> <tid> "<scope>" [--task|--always|--times N]   # task-scoped write approval (tasks.json .approved + message to the owner); only after the user's yes; after an `approval request` it also lets the refused call ([call: <key>]) through: once, N times, until the task ends or until the agent is killed
 drover.sh move <HID> <id> <tab|pane:<agent>>   # resumes the session in the new place
 drover.sh kill <HID> <id> [--now [--task todo|failed]] [--reason "<text>"]  # refuses busy/blocked or unreported in_progress; ask the user before --now; reason goes to messages.log + inbox  ·  rename <HID> <slug>  ·  flush <HID> <id> (deliver messages queued while blocked)

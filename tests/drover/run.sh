@@ -357,6 +357,7 @@ t_gate_chain() { # an approved part of a chain does not carry the rest; releases
   out=$(b 'git commit -q -m x && git push origin main; gh release create v1 --generate-notes')
   has "$out" '"permissionDecision":"deny"'
   has "$out" "--key 'Bash(git push *)'"
+  has "$out" "None of this command ran" # the agent must not take the commit before the push as done
   has "$(cat "$ap")" "Bash(git commit *)" # the refused chain used up nothing
   printf 'task\tt1\tBash(git push *)\n' >> "$ap"
   out=$(b 'git commit -q -m x && git push origin main; gh release create v1 --generate-notes')
@@ -365,6 +366,7 @@ t_gate_chain() { # an approved part of a chain does not carry the rest; releases
   has "$out" '"permissionDecision":"allow"'
   [[ $(cat "$ap") != *"once"* ]] || fail "once-approval not used up: $(cat "$ap")"
   out=$(b 'gh release create v1'); has "$out" '"permissionDecision":"deny"'
+  hasnt "$out" "None of this command ran" # a single command: nothing to say about other parts
   out=$(b 'gh api repos/o/r/issues/1/comments -f body=x'); has "$out" '"permissionDecision":"deny"'
   out=$(b 'npm test'); [[ -z $out ]] || fail "auto mode: a plain command is the classifier's: $out"
 }
@@ -435,6 +437,40 @@ t_new_untrusted_note() { # new from an untrusted directory says the drover waits
   has "$(cat "$T/new.err")" "does not trust $T/untrusted-new"
   err=$(newcorral)
   hasnt "$err" "does not trust"
+}
+t_gate_edit_outside() { # file tools outside the agent's dir and corral folder go to the drover (auto mode included); approve lets one through
+  local H=$DROVER_HID s cmd out ap
+  ap="$HOME/.claude/drover/$H/agents/dev.approved"
+  mkdir -p "$T/sib"
+  D task "$H" add t1 "x" owner=dev > /dev/null
+  D spawn "$H" dev sonnet tab "$T/proj" p t --perm auto > /dev/null 2>&1
+  s=$(settings "$H" dev)
+  jtrue "$s" '.hooks.PreToolUse[0].matcher | test("Edit")'
+  cmd=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' <<< "$s")
+  e() { local r; r=$(jq -nc --arg t "$1" --arg f "$2" --arg d "$T/proj" '{tool_name: $t, tool_input: {file_path: $f}, cwd: $d}' | eval "$cmd" | jq -r '.hookSpecificOutput.permissionDecision'); echo "${r:-none}"; }
+  [[ $(e Edit "$T/proj/a.py") == none ]] || fail "edit inside the working dir touched"
+  [[ $(e Write "sub/b.py") == none ]] || fail "relative path inside touched"
+  [[ $(e Write "$HOME/.claude/drover/$H/reports/dev.t1.md") == none ]] || fail "corral folder refused"
+  [[ $(e Edit "$T/sib/c.json") == deny ]] || fail "edit outside not refused"
+  [[ $(e Edit "$T/proj/../sib/c.json") == deny ]] || fail "../ escape not refused"
+  out=$(jq -nc --arg f "$T/sib/c.json" '{tool_name: "Write", tool_input: {file_path: $f}}' | eval "$cmd")
+  has "$out" "--key 'Edit($T/sib/c.json)'"
+  DROVER_AGENT=1 D report "$H" dev t1 question "edit sib" --key "Edit($T/sib/c.json)" > /dev/null
+  D approve "$H" t1 "one edit" > /dev/null
+  [[ $(e Edit "$T/sib/c.json") == allow ]] || fail "approved edit not let through"
+  [[ $(e Edit "$T/sib/c.json") == deny ]] || fail "once-approval not used up"
+  D spawn "$H" planner opus tab "$T/proj" p t --perm plan > /dev/null 2>&1
+  jtrue "$(settings "$H" planner)" '.hooks.PreToolUse[0].matcher | test("Edit") | not'
+}
+t_report_clip() { # a cut summary says so and names the file with the whole text
+  local H=$DROVER_HID long
+  long=$(printf 'x%.0s' $(seq 200))
+  D spawn "$H" dev sonnet tab "$T/proj" p t > /dev/null 2>&1
+  D task "$H" add t1 "x" owner=dev > /dev/null
+  DROVER_AGENT=1 D report "$H" dev t1 done "$long" > /dev/null
+  has "$(tail -n 1 "$HOME/.claude/drover/$H/inbox/drover.log")" "… [cut; whole: $HOME/.claude/drover/$H/reports/dev.json]"
+  DROVER_AGENT=1 D report "$H" dev t1 done "short" > /dev/null
+  hasnt "$(tail -n 1 "$HOME/.claude/drover/$H/inbox/drover.log")" "[cut;"
 }
 t_shellcheck() { # no new warnings (baseline on main: 5 lines with SC codes at -S warning)
   local n

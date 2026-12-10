@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# drover-readonly.sh [--gate] [--steps "step…"] [--who "<HID> <id>" --approved <file> [--cli <file>] [--mode <perm>] [--settings <file>]] [mcp__allow...]
+# drover-readonly.sh [--gate] [--steps "step…"] [--who "<HID> <id>" [--home <dir>] --approved <file> [--cli <file>] [--mode <perm>] [--settings <file>]] [mcp__allow...]
 # (PreToolUse hook on every agent's MCP calls, and for agents that can write on their Bash calls: reads hook JSON from stdin)
 # Args: the agent's mcp__ allow entries (--allow; in plan mode also --mcp): every tool of those servers/tools is allowed.
 # Other MCP tools are allowed when their name reads as read-only (by verb). --gate (agents not in plan mode): a tool whose
@@ -14,12 +14,13 @@
 #     name has no known verb.
 # Without --who (settings written before 0.15.6) an uncovered MCP write asks the user in the agent's tab, as before.
 set -uo pipefail
-gate=0 steps='' who='' approved='' cli='' mode='' settings=''
+gate=0 steps='' who='' home='' approved='' cli='' mode='' settings=''
 while (($#)); do
   case $1 in
     --gate) gate=1; shift ;;
     --steps) steps=" ${2:-} "; shift 2 ;;
     --who) who=${2:-}; shift 2 ;;
+    --home) home=${2:-}; shift 2 ;;
     --approved) approved=${2:-}; shift 2 ;;
     --cli) cli=${2:-}; shift 2 ;;
     --mode) mode=${2:-}; shift 2 ;;
@@ -52,12 +53,12 @@ need() { # key what why: a call that needs the drover's approval
   if granted "$1"; then
     emit allow "drover: approved by the drover ($1)"
   elif [[ -n $who ]]; then
-    emit deny "drover: $2 $3, so it needs the drover's approval (no prompt waits in this tab). Do not try it another way. Ask: drover.sh report $who <task-id> question \"<the exact action, with its arguments, and why>\" --key '$1', then wait for the answer. When it says approved, make the same call again."
+    emit deny "drover: $2 $3, so it needs the drover's approval (no prompt waits in this tab).${chain:+ $chain} Do not try it another way. Ask: drover.sh report $who <task-id> question \"<the exact action, with its arguments, and why>\" --key '$1', then wait for the answer. When it says approved, make the same call again."
   else
     emit ask "drover: MCP write tool - writes outside the working tree need a pre-approved flow step or the user's yes to this exact action"
   fi
 }
-rules_loaded=0 rules=''
+rules_loaded=0 rules='' chain=''
 rules() { # allow|deny|ask: those rules in effect: the agent's settings, the user's, the project's (cwd and repo root)
   ((rules_loaded)) || {
     local cwd root f fs=("$settings" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json")
@@ -122,10 +123,28 @@ split_cmd() { # command: its simple commands, one per line: split on && || ; | &
     print cur
   }' <<< "$1" | sed -E 's/^[[:space:](]+|[[:space:])]+$//g' | grep .
 }
+if [[ $tool =~ ^(Edit|Write|MultiEdit|NotebookEdit)$ ]]; then
+  # file tools outside the agent's working directory and its corral folder go to the drover: neither the prompt's rule
+  # nor auto mode stops them (an agent on haiku edited a sibling repo's file in auto mode)
+  [[ -n $who && -n $home ]] || exit 0
+  fp=$(jq -r '.tool_input.file_path // .tool_input.notebook_path // empty' <<< "$in")
+  [[ -n $fp ]] || exit 0
+  [[ $fp == /* ]] || fp="$(jq -r '.cwd // empty' <<< "$in")/$fp"
+  fp=$(realpath -m -- "$fp")
+  below() { local d; d=$(realpath -m -- "$2"); [[ $1 == "$d" || $1 == "$d"/* ]]; }
+  for d in "$home" "$(dirname "$(dirname "$approved")")" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"; do # the corral folder; Claude Code's own memory
+    [[ -z $d ]] || ! below "$fp" "$d" || exit 0
+  done
+  need "Edit($fp)" "the edit of $fp" "is outside your working directory ($home)"
+  exit 0
+fi
 if [[ $tool == Bash ]]; then
   [[ -n $who ]] || exit 0
   cmd=$(jq -r '.tool_input.command // empty' <<< "$in")
   segs=$(split_cmd "$cmd")
+  # a refused chain runs no part of it: say so, or the agent takes the parts before the refused one as done
+  chain=''
+  (($(grep -c . <<< "$segs") < 2)) || chain="None of this command ran, not even its other parts: run the parts that need no approval as a command of their own."
   # git/PR CLI writes no flow step covers (and remote writes none ever covers): gated in every mode, ahead of any allow
   # rule. Every part of a chain is checked: an approval of one part (git commit) must not carry the rest (git push,
   # gh release create). Nothing is used up until every part has passed.

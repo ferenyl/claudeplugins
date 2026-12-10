@@ -61,6 +61,9 @@ drover_title() { # re-title the drover session (ids recorded by the SessionStart
   bash "$DIR/drover-title.sh" "$t" "$i" "$n" || echo "drover session unknown: run /rename $n" >&2
 }
 valid_id() { [[ $1 =~ ^[a-z0-9][a-z0-9-]*$ ]] || die "$2 must match [a-z0-9][a-z0-9-]*: $1"; }
+clip() { # text max file: the text, cut to max characters with a marker naming the file that holds it whole
+  if ((${#1} <= $2)); then printf '%s' "$1"; else printf '%s… [cut; whole: %s]' "${1:0:$2}" "$3"; fi
+}
 trim() { local x=$1; x=${x#"${x%%[![:space:]]*}"}; echo "${x%"${x##*[![:space:]]}"}"; }
 slugify() { local x=${1#corral-}; x=${x%-"$HID"}; echo "$x"; }
 
@@ -328,12 +331,13 @@ drover.sh send $HID <to-id|drover> $id "<one-line message>"
 Longer content: write a file in $h and send the path.
 Documents for the user (notes, analyses, specs, HTML, …): write them in $h/docs/ (the path given in your task, if any) and list them in report --changed; they are registered in $h/docs.json automatically.
 
-When a task is done (or you cannot finish it), report once. Put any detail in $h/reports/$id.<task-id>.md first; this records the result and tells the drover:
+When a task is done (or you cannot finish it), report once. Put any detail in $h/reports/$id.<task-id>.md first, with the Write tool (pre-allowed there); report even if that fails. The report records the result and tells the drover:
 drover.sh report $HID $id <task-id> done|blocked|failed "<1-3 line summary>" [--changed "<files>"] [--open "<questions>"]
+If the task cannot be done as asked (no access, no network, missing information), report blocked or ask; do not make it look done another way (stubs, fallbacks, weakened or skipped checks) unless the task says so.
 To ask the drover or the user a question instead of finishing: drover.sh report $HID $id <task-id> question "<text>" [--options "a|b"]
-Then stop and wait.
+Then stop and wait. Run drover.sh report as a command of its own, never chained to other commands: if another part is refused, the report must still reach the drover.
 
-Use the tools your instructions (CLAUDE.md) prefer; if a tool call is denied, switch tool, never retry it via Bash.
+Use the tools your instructions (CLAUDE.md) prefer. When drover's gate refuses a call, ask as its message says. When anything else denies a call, switch tool; never retry it via Bash.
 EOF
   local rf
   for rf in "$HOME/.claude/drover/rules.md" "$h/rules.md"; do
@@ -351,7 +355,7 @@ EOF
   # gated in every mode: the flow's CLI writes no step covers, and remote writes no flow step ever covers
   { comm -23 <(grep . <<< "$fk" | sort -u) <(grep . <<< "$fa" | sort -u); gated_always; } > "$h/agents/$id.cli.txt"
   jq -n --arg c "$DIR/drover-status.sh" --arg f "$h/status/$id.json" --arg d "$DIR" --arg x "$allow" --arg h "$h" --arg fa "$fa" --arg fk "$fk" --arg cv "$(xargs <<< "$cov")" --arg pl "$([[ ${PERM:-$(agent "$id" perm)} == plan ]] && echo 1)" \
-    --arg who "$HID $id" --arg ap "$h/agents/$id.approved" --arg cl "$h/agents/$id.cli.txt" --arg md "${PERM:-$(agent "$id" perm)}" --arg sf "$h/agents/$id.settings.json" '
+    --arg who "$HID $id" --arg home "${WCWD:-$(agent "$id" cwd)}" --arg ap "$h/agents/$id.approved" --arg cl "$h/agents/$id.cli.txt" --arg md "${PERM:-$(agent "$id" perm)}" --arg sf "$h/agents/$id.settings.json" '
     def lines: split("\n") | map(select(. != ""));
     ($fa | lines | unique) as $fa | {promptSuggestionEnabled: false, permissions: {additionalDirectories: [$h],
     allow: (["Bash(drover.sh send *)", "Bash(drover.sh report *)", "Bash(\($d)/drover.sh send *)", "Bash(\($d)/drover.sh report *)", "Read(/\($h)/**)", "Edit(/\($h)/**)", "Write(/\($h)/**)"] + (if $pl == "1" then ["Read", "Grep", "Glob"] else [] end)
@@ -361,8 +365,8 @@ EOF
     Stop: [{hooks: [{type: "command", command: "\($c) idle \($f)"}]}],
     Notification: [{matcher: "permission_prompt|elicitation_dialog", hooks: [{type: "command", command: "\($c) blocked \($f)"}]}],
     PostToolUse: [{hooks: [{type: "command", command: "\($c) unblock \($f)"}]}],
-    PreToolUse: [{matcher: (if $pl == "1" then "^mcp__" else "^mcp__|^Bash$" end), hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"]
-      + (if $pl == "1" then [] else ["--gate", "--steps", $cv, "--who", $who, "--approved", $ap, "--cli", $cl, "--mode", $md, "--settings", $sf] end)
+    PreToolUse: [{matcher: (if $pl == "1" then "^mcp__" else "^mcp__|^Bash$|^(Edit|Write|MultiEdit|NotebookEdit)$" end), hooks: [{type: "command", command: ([$d + "/drover-readonly.sh"]
+      + (if $pl == "1" then [] else ["--gate", "--steps", $cv, "--who", $who, "--home", $home, "--approved", $ap, "--cli", $cl, "--mode", $md, "--settings", $sf] end)
       + ($x | split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(startswith("mcp__")))) | map(@sh) | join(" "))}]}]}}' > "$h/agents/$id.settings.json"
 }
 
@@ -649,10 +653,10 @@ case $cmd in
       dsid=$(jq -r '.session_id // empty' "$f" 2> /dev/null || true)
     fi
     [[ $fork == false || -n $dsid ]] || die "--fork: this session's id is unknown (no SessionStart hook record)"
-    if [[ $fork == true ]]; then # the drover runs on sonnet: a fork from another model re-reads the forked history uncached and drops that model's thinking
+    if [[ $fork == true ]]; then # the drover runs on sonnet: a fork from another model re-reads the forked history uncached and may not get that model's thinking
       lt=${DROVER_TRANSCRIPT:-$(jq -r '.transcript_path // empty' "$ROOT/sessions/$(printf %s "$PWD" | md5sum | cut -c1-12).json" 2> /dev/null || true)}
       lm=$([[ -f $lt ]] && jq -r 'select(.type == "assistant") | .message.model // empty' "$lt" 2> /dev/null | tail -n 1 || true)
-      [[ -z $lm || $lm == *sonnet* ]] || echo "warning: --fork from $lm onto the sonnet drover: the whole forked history is re-read uncached on sonnet and $lm's thinking is dropped; --brief alone is usually cheaper" >&2
+      [[ -z $lm || $lm == *sonnet* ]] || echo "warning: --fork from $lm onto the sonnet drover: the whole forked history is re-read uncached on sonnet, which may not get $lm's thinking; --brief alone is usually cheaper" >&2
     fi
     HID=$(cut -c1-8 /proc/sys/kernel/random/uuid)
     slug=$(slugify "${slug,,}") S="corral-$slug-$HID"
@@ -716,7 +720,7 @@ case $cmd in
       mcpcfg=$(mcp_config "$cwd" "$mcps") || exit 2
     fi
     [[ -z $mcps ]] || (umask 077; printf '%s\n' "$mcpcfg" > "$ROOT/$HID/agents/$id.mcp.json") # the file holds server secrets; write_files reads its servers
-    write_files "$id" "$purpose" "$story"
+    WCWD=$cwd write_files "$id" "$purpose" "$story" # not in the registry yet
     [[ -z $tid ]] || task="$task $(task_text "$tid" "$id")"
     csid=$(cat /proc/sys/kernel/random/uuid)
     read -r tab pane < <(launch "$id" "$where" "$cwd" "$model" -- --session-id "$csid" -- "$task")
@@ -813,12 +817,12 @@ case $cmd in
         'map(select(.agent != $a)) + [{agent: $a, task: $t, text: $q, options: $o, story: $s, at: $at} + if $k == "" then {} else {key: $k} end]'
       notify "drover: $id question" "$tid ${sum:0:100}"
       if [[ -n $key ]]; then
-        send drover "$id" "approval request: $tid ${sum:0:300} [call: $key] — ask the user this exact action (once / for this task / always for $id / no); yes: drover.sh approve $HID $tid \"<scope>\" [--task|--always|--times N]; no: drover.sh answer $HID $id \"no: <why>\""
+        send drover "$id" "approval request: $tid $(clip "$sum" 300 "$r/$id.json") [call: $key] — ask the user this exact action (once / for this task / always for $id / no); yes: drover.sh approve $HID $tid \"<scope>\" [--task|--always|--times N]; no: drover.sh answer $HID $id \"no: <why>\""
       else
-        send drover "$id" "question: $tid ${sum:0:300}${opts:+ [options: $opts]} — answer: drover.sh answer $HID $id \"<answer>\""
+        send drover "$id" "question: $tid $(clip "$sum" 300 "$r/$id.json")${opts:+ [options: $opts]} — answer: drover.sh answer $HID $id \"<answer>\""
       fi
     else
-      send drover "$id" "report: $tid $st$($known || echo ' (unknown task)')${sum:+ — ${sum:0:140}}"
+      send drover "$id" "report: $tid $st$($known || echo ' (unknown task)')${sum:+ — $(clip "$sum" 140 "$r/$id.json")}"
     fi
     story_derive > /dev/null
     echo "reported: $tid $st"
@@ -898,7 +902,7 @@ case $cmd in
         if ((a >= 3)); then
           echo "max attempts: ask the user"
         elif ((a == 2)); then
-          echo "hint: suggest the next larger model; a switch mid-session (drover.sh model) re-reads the agent's whole context uncached and drops its thinking, so with a long context a fresh agent on the larger model, given the report path, can be cheaper"
+          echo "hint: suggest the next larger model; a switch mid-session (drover.sh model) re-reads the agent's whole context uncached (the new model may not get the old one's thinking), so with a long context a fresh agent on the larger model, given the report path, can be cheaper"
         fi
         ;;
       *) die "task <HID> add <id> \"<title>\" [owner=O] [depends=a,b] [accept=\"x;y\"] | task <HID> set <task-id> key=value... [attempts+] | task <HID> next | task <HID> list [state]" ;;
